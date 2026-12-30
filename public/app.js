@@ -1,10 +1,24 @@
 import { hudBar, cartPanel, deployScreen } from './hud.js'
-import { locker, squadScreen } from './locker.js'
-import { callsigns, SQUAD, loadout, roster, canDeploy, HOLD, joyride } from './rules.js'
+import { locker, castScreen, squadScreen } from './locker.js'
+import { callsigns, cast, SQUAD, loadout, looks, roster, canDeploy, HOLD, joyride } from './rules.js'
 import { icon } from './icons.js'
 import { mapDraw, orderText } from './map.js'
 import { sound, volume, motor } from './audio.js'
-import { kits, teams, X, Z, minX, minZ, RADIUS, LIMIT, DURATION, distance, clamp, rayWall } from './world.js'
+import {
+  kits,
+  teams,
+  houses,
+  X,
+  Z,
+  minX,
+  minZ,
+  RADIUS,
+  LIMIT,
+  DURATION,
+  distance,
+  clamp,
+  rayWall,
+} from './world.js'
 const $ = (id) => document.getElementById(id)
 const hide = (id, v = true) => ($(id).hidden = v)
 const html = (id, v) => {
@@ -31,7 +45,12 @@ const settings = {
   ...JSON.parse(localStorage.cfSettings || '{}'),
 }
 const saved = JSON.parse(localStorage.cfKit || '{}')
-const kit = { ...loadout(saved), squad: roster(saved.squad) }
+const kit = {
+  ...loadout(saved),
+  side: Number(saved.side === 1),
+  looks: looks(saved.looks),
+  squad: roster(saved.squad),
+}
 let slot = 0,
   member = 0,
   draft = null,
@@ -84,7 +103,7 @@ const setSound = () => {
 const teamColor = (t) => (t === 0 ? 'red' : t === 1 ? 'blue' : '')
 const clock = (time) => Math.floor(time / 60) + ':' + String(Math.floor(time % 60)).padStart(2, '0')
 const nameOf = (id) =>
-  id < 2 ? teams[id] + ' Lead' : teams[state.units[id].team] + ' ' + callsigns[(id - 2) % SQUAD]
+  id < 2 ? houses[id] + ' Lead' : houses[state.units[id].team] + ' ' + callsigns[(id - 2) % SQUAD]
 function toast(msg) {
   $('toast').textContent = msg
   hide('toast', false)
@@ -118,11 +137,30 @@ function refreshLocker() {
   }
   html(
     'loadout',
-    page === 'team'
-      ? squadScreen(kit.squad, member)
-      : '<div class="locker-head"><h2>Loadout</h2><p>Commander · Saved automatically</p></div>' +
+    page === 'cast'
+      ? castScreen(kit)
+      : page === 'team'
+        ? squadScreen(kit, member)
+        : '<div class="locker-head"><h2>Loadout</h2><p>Commander · Saved automatically</p></div>' +
           locker(kit, slot),
   )
+  preview()
+}
+const mine = () => kit.side * 2 + kit.looks[kit.side].style
+let stage
+// Stand the chosen character on the page. The pages still work if the preview can't load.
+async function preview() {
+  const slot = $('loadout').querySelector('.stand')
+  if (!slot) return (await stage)?.stop()
+  stage ??= import('./stage.js').then(({ Stage }) => new Stage()).catch((err) => console.error(err))
+  const view = await stage
+  if (!view || !slot.isConnected) return
+  const mate = page === 'team' && kit.squad[member],
+    { style, tone } = mate || kit.looks[kit.side],
+    id = kit.side * 2 + style
+  view.show(slot, { style: id, tone, weapon: (mate || kit).weapon, label: cast[id].name })
+  for (const img of $('loadout').querySelectorAll('[data-face]'))
+    view.face(...img.dataset.face.split('/').map(Number)).then((src) => (img.src = src))
 }
 function homePage(p) {
   page = p
@@ -130,8 +168,11 @@ function homePage(p) {
   hide('loadout', p === 'play')
   $('home').classList.toggle('sub', p !== 'play')
   document.querySelectorAll('[data-page]').forEach((e) => e.classList.toggle('active', e.dataset.page === p))
+  html('who', cast[mine()].name)
   if (p !== 'play') refreshLocker()
+  else stage?.then((view) => view?.stop())
 }
+homePage('play')
 function refit() {
   if (!state.terminal || state.zones.find((z) => z.id === state.terminal)?.owner !== team) return
   draft = { weapon: state.me.first, mod: state.me.mod, gear: [...state.me.gear] }
@@ -283,7 +324,9 @@ function lobby(m) {
   panel(
     'lobby',
     'Host match',
-    '<p>Waiting for a second player. Share this link on the same network or enter the code on this server.</p><div class="roomcode">' +
+    '<p>Waiting for a second player to lead the ' +
+      teams[1 - kit.side] +
+      '. Share this link on the same network or enter the code on this server.</p><div class="roomcode">' +
       room +
       '</div><p class="link">' +
       invite +
@@ -481,6 +524,17 @@ document.addEventListener('click', async (e) => {
   }
   if (d.slot !== undefined) {
     slot = +d.slot
+    refreshLocker()
+  }
+  if (d.cast !== undefined || d.style !== undefined || d.tone !== undefined) {
+    if (d.cast !== undefined) {
+      kit.side = +d.cast >> 1
+      kit.looks[kit.side].style = +d.cast & 1
+    }
+    const who = page === 'team' ? kit.squad[member] : kit.looks[kit.side]
+    if (d.style !== undefined) who.style = +d.style
+    if (d.tone !== undefined) who.tone = +d.tone
+    save()
     refreshLocker()
   }
   if (d.weapon !== undefined || d.mod !== undefined || d.device !== undefined) {
@@ -752,6 +806,7 @@ function connect() {
         notice = ''
         replay = 0
         clearInput()
+        stage?.then((view) => view?.stop())
         renderer?.reset()
         hide('modal')
         hide('tactical')
@@ -828,6 +883,9 @@ function update(m) {
     pitch = me.pitch
   }
   state = m
+  // Whoever joins takes the side the host left open.
+  if (!prev && team !== kit.side)
+    note(`The host leads the ${teams[kit.side]} · You lead the ${teams[team]}`, 5)
   if (cart && prev && (prev.car !== me.car || prev.seat !== me.seat)) {
     const chauffeur = m.units[cart.seats[0]]
     note(

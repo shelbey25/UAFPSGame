@@ -56,11 +56,39 @@ export const gadget = [
   ['Snare', 38, 'Roots one rival briefly', '#c69bff'],
   ['Alarm', 36, 'Triggers a 12s scan · Marks last 3s after exit', '#ff89ba'],
 ].map(([name, cd, desc, color], id) => ({ name, cd, desc, color, id, trap: id >= 10 }))
+// Two characters for each side. A style is 0 or 1, counted within the side.
+export const cast = [
+  { name: 'Frat Guy 1', file: 'frat1', desc: 'Crimson polo · Khaki shorts · Backwards cap' },
+  { name: 'Frat Guy 2', file: 'frat2', desc: 'Navy blazer · Red tie · Curls' },
+  { name: 'Sorority Girl 1', file: 'sorority1', desc: 'Navy top · Pleated skirt · Long waves' },
+  { name: 'Sorority Girl 2', file: 'sorority2', desc: 'Red ruffled romper · White boots' },
+]
+export const tones = [
+  ['Fair', '#dcb39b'],
+  ['Light', '#d0a083'],
+  ['Warm', '#c28d69'],
+  ['Olive', '#ab7d56'],
+  ['Tan', '#966542'],
+  ['Brown', '#774a2f'],
+  ['Deep', '#583322'],
+  ['Rich', '#3d241a'],
+]
+export const defaultLooks = [
+  { style: 0, tone: 1 },
+  { style: 0, tone: 1 },
+]
+export function look(k, def = defaultLooks[0]) {
+  return {
+    style: [0, 1].includes(k?.style) ? k.style : def.style,
+    tone: Number.isInteger(k?.tone) && k.tone in tones ? k.tone : def.tone,
+  }
+}
+export const looks = (k) => defaultLooks.map((d, side) => look(k?.[side], d))
 export const defaultSquad = [
-  { weapon: 0, mod: 0 },
-  { weapon: 1, mod: 2 },
-  { weapon: 2, mod: 0 },
-  { weapon: 0, mod: 1 },
+  { weapon: 0, mod: 0, style: 1, tone: 5 },
+  { weapon: 1, mod: 2, style: 0, tone: 3 },
+  { weapon: 2, mod: 0, style: 1, tone: 0 },
+  { weapon: 0, mod: 1, style: 0, tone: 6 },
 ]
 export function armament(k, def = { weapon: 0, mod: 0 }) {
   return {
@@ -78,7 +106,7 @@ export function loadout(k) {
   return { ...armament(k), gear: valid ? [...g] : [0, 1, 10] }
 }
 export function roster(k) {
-  return defaultSquad.map((d, i) => armament(k?.[i], d))
+  return defaultSquad.map((d, i) => ({ ...armament(k?.[i], d), ...look(k?.[i], d) }))
 }
 // A team can return at any terminal it owns, unless an opponent there is holding the capture key.
 export const canDeploy = (zone, team) => zone.owner === team && !zone.siege

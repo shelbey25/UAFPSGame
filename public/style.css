@@ -108,7 +108,10 @@ svg {
 }
 .art {
   z-index: -3;
-  background: url(assets/front.png) center 24% / cover no-repeat;
+  /* The empty evening waits underneath, ready for the pages behind this one. */
+  background:
+    url(assets/squad.jpg) center 24% / cover no-repeat,
+    url(assets/dusk.jpg) center / cover no-repeat;
 }
 .shade {
   z-index: -2;
@@ -540,7 +543,8 @@ kbd {
   color: #dde5ed;
 }
 #home.sub .art {
-  filter: blur(5px) brightness(0.37);
+  background-image: none, url(assets/dusk.jpg);
+  filter: blur(5px) brightness(0.42);
 }
 #home.sub #embers {
   display: none;
@@ -684,7 +688,7 @@ kbd {
 .maphead,.mapbody,.mapfoot {flex-shrink:0}
 @media (max-aspect-ratio: 6/5) {
   .art {
-    background-position: 57% center;
+    background-position: 88% center;
   }
   .shade {
     background:
@@ -729,8 +733,14 @@ kbd {
   }
   nav {
     gap: 3vw;
+    flex: 1;
+    min-width: 0;
+    margin: 0 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
   nav button {
+    flex: none;
     font-size: 14px;
     min-width: auto;
     letter-spacing: 0.5px;
@@ -1130,16 +1140,149 @@ kbd {
   font: 600 14px Inter;
   margin: 0 0 3vh;
 }
-.role + .locker {
+/* Characters, skin tones and the live preview */
+.extras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 clamp(16px, 1.7vw, 32px);
+  margin-top: 1.2vh;
+}
+.extras .practice {
+  margin: 0;
+}
+.cast,
+.outfit {
+  display: grid;
+  gap: 2.6vw;
+  flex: 1;
+  min-height: 0;
+}
+.cast {
+  grid-template-columns: 1.04fr 1fr;
+}
+.cast > div:first-child {
+  padding-top: 1.4vh;
+}
+.outfit {
+  grid-template-columns: 1fr 0.8fr 1.8fr;
+}
+.outfit .locker {
   grid-template-columns: 1fr;
 }
-.role + .locker .weapons {
-  display: grid;
-  grid-template-columns: 1.3fr 1fr;
-  gap: 1.4vh 2vw;
+.outfit .locker .option {
+  padding: 1.15vh 0.93vw;
 }
-.role + .locker .eyebrow {
-  grid-row: 1;
+.outfit .locker .option svg {
+  height: clamp(36px, 7.6vh, 100px);
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 2.6vh;
+}
+.side1 {
+  --red: var(--blue);
+}
+.side1 .option.selected {
+  background: #0f2c45c9;
+}
+.pair .option {
+  font: 700 clamp(16px, 1.42vw, 25px) var(--display);
+  letter-spacing: 0.5px;
+  padding: 1.4vh 0.93vw;
+  min-width: 0;
+}
+.pair small {
+  font: 500 clamp(11px, 0.84vw, 15px)/1.36 Inter;
+}
+.cast .eyebrow,
+.outfit .eyebrow {
+  font: 700 11px Inter;
+  letter-spacing: 1.35px;
+  margin-bottom: 1.1vh;
+}
+.cast .eyebrow.red {
+  color: #ff5a70;
+}
+.cast .eyebrow.blue {
+  color: var(--blue);
+}
+.option:has(.face) {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: center;
+  align-items: end;
+  column-gap: clamp(9px, 0.95vw, 18px);
+}
+.option:has(.face) small {
+  align-self: start;
+}
+.face {
+  grid-row: 1 / 3;
+  align-self: center;
+  width: clamp(44px, 6.6vh, 74px);
+  aspect-ratio: 1;
+  border-radius: 3px;
+  background: radial-gradient(circle at 50% 40%, #ffffff2e, #ffffff0a 72%);
+}
+.face:not([src]) {
+  content-visibility: hidden;
+}
+.cast .face {
+  width: clamp(56px, 15vh, 180px);
+}
+.tones {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: clamp(5px, 0.55vw, 10px);
+  max-width: 460px;
+}
+.tone {
+  height: auto;
+  aspect-ratio: 1;
+  max-height: 54px;
+  background: var(--tone);
+  border: 1px solid #ffffff4a;
+  border-radius: 4px;
+}
+.tone:hover {
+  border-color: white;
+  transform: translateY(-2px);
+}
+.tone.selected {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+.stand {
+  position: relative;
+  min-height: 0;
+  /* The floor light and shadow fade out before the edge of the picture. */
+  mask-image: linear-gradient(90deg, #0000, #000 14%, #000 86%, #0000);
+}
+.cast .stand {
+  margin: -11vh -3vw -2.6vh -1vw;
+}
+.stand canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: grab;
+  touch-action: pan-y;
+  transition: opacity 0.35s;
+  /* Up close, the picture fades away at the bottom instead of ending at a line. */
+  mask-image: linear-gradient(
+    #000 calc(100% - var(--near, 0) * 42%),
+    #0000 calc(100% - var(--near, 0) * 3vh)
+  );
+}
+.stand canvas:active {
+  cursor: grabbing;
+}
+.stand canvas.on {
+  opacity: 1;
 }
 .dialog:has(#refit) {
   width: min(94vw, 1420px);
@@ -1197,8 +1340,29 @@ kbd {
     font-size: 15px;
   }
   .locker,
-  .role + .locker .weapons {
+  .outfit {
     display: block;
+  }
+  .cast {
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: flex-end;
+    flex: none;
+    gap: 0;
+  }
+  .cast .stand {
+    height: max(36vh, 260px);
+    margin: 0;
+  }
+  .cast .face {
+    width: clamp(52px, 11vw, 96px);
+  }
+  .outfit .stand {
+    display: none;
+  }
+  .outfit .locker,
+  .tones {
+    margin-top: 2vh;
   }
   .deviceslist .option {
     padding: 9px;

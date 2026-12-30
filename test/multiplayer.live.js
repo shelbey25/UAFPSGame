@@ -33,11 +33,19 @@ function send(s, type, values = {}) {
 }
 try {
   const [a, b, c] = await Promise.all([client(), client(), client()])
-  send(a, 'create', { kit: { weapon: 1, mod: 1, gear: [3, 4, 12], squad: [{ weapon: 2, mod: 1 }] } })
+  send(a, 'create', {
+    kit: {
+      weapon: 1,
+      mod: 1,
+      gear: [3, 4, 12],
+      squad: [{ weapon: 2, mod: 1 }],
+      looks: [{ style: 1, tone: 5 }],
+    },
+  })
   const { code } = await receive(a, 'lobby')
   assert.match(code, /^[A-Z0-9]{5}$/)
   const start = Promise.all([receive(a, 'start'), receive(b, 'start')])
-  send(b, 'join', { code, kit: { weapon: 2, mod: 2 } })
+  send(b, 'join', { code, kit: { weapon: 2, mod: 2, side: 0, looks: [{}, { style: 1, tone: 7 }] } })
   const pair = await start
   assert.deepEqual(
     pair.map((p) => p.team),
@@ -59,17 +67,27 @@ try {
   assert.equal(a1.units[1].weapon, 2)
   assert.equal(b1.units[0].weapon, 1)
   assert.equal(b1.orders[1].mode, 'auto')
+  const worn = (s, id) => [s.units[id].style, s.units[id].tone]
+  for (const s of [a1, b1])
+    assert.deepEqual(
+      [worn(s, 0), worn(s, 1)],
+      [
+        [1, 5],
+        [1, 7],
+      ],
+    )
   send(a, 'input', { yaw: 1.57, pitch: 0, f: 1, s: 0 })
   await receive(b, 'state', (s) => s.units[0].x > a1.units[0].x + 1)
   send(a, 'leave')
   await receive(b, 'left')
-  send(c, 'join', { code, kit: { weapon: 0, squad: [{ weapon: 0 }] } })
+  send(c, 'join', { code, kit: { weapon: 0, squad: [{ weapon: 0 }], looks: [{ style: 0, tone: 2 }] } })
   assert.equal((await receive(c, 'start')).team, 0)
   const back = await receive(c, 'state')
   assert(back.time > 0)
   assert.equal(back.units[0].weapon, 1)
   assert.equal(back.units[2].weapon, 2)
   assert.deepEqual(back.me.gear, [3, 4, 12])
+  assert.deepEqual(worn(back, 0), [0, 2])
   send(a, 'solo')
   const solo = await receive(a, 'start')
   assert(solo.solo)
@@ -79,8 +97,19 @@ try {
   assert.match((await receive(c, 'error')).message, /unavailable/)
   send(a, 'pause', { value: false })
   await receive(a, 'state')
+  // A host who picks a Sorority Girl leads that side, and whoever joins gets the other one.
+  send(a, 'leave')
+  send(a, 'create', { kit: { side: 1 } })
+  const other = (await receive(a, 'lobby')).code
+  const swapped = Promise.all([receive(a, 'start'), receive(b, 'start')])
+  send(b, 'leave')
+  send(b, 'join', { code: other, kit: { side: 1 } })
+  assert.deepEqual(
+    (await swapped).map((p) => p.team),
+    [1, 0],
+  )
   console.log(
-    'Passed room capacity, loadouts, private squad orders, synchronized movement, reconnect, and practice isolation.',
+    'Passed room capacity, loadouts, looks, side choice, private squad orders, synchronized movement, reconnect, and practice isolation.',
   )
 } finally {
   for (const s of sockets) s.close()

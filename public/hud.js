@@ -1,5 +1,5 @@
 import { icon, weaponIcon } from './icons.js'
-import { callsigns, gadget, joyride, canDeploy, HOLD, REDEPLOY } from './rules.js'
+import { callsigns, cast, gadget, joyride, canDeploy, HOLD, REDEPLOY } from './rules.js'
 import { kits, mods, teams, zones, minX, minZ, X, Z } from './world.js'
 import { mapDraw } from './map.js'
 
@@ -45,11 +45,11 @@ function buildBar(me, info) {
   )
   get('equipment').innerHTML = slots.join('') + gear.join('')
   get('vitals').innerHTML =
-    `<small><i></i>${teams[me.team]} lead</small><div><b>+</b><strong></strong><em> / 100</em></div><aside></aside>`
+    `<small><i></i>${cast[me.team * 2 + me.style].name}</small><div><b>+</b><strong></strong><em> / 100</em></div><aside></aside>`
   get('ammo').innerHTML = `<small></small><div><strong></strong><em></em></div><aside></aside>`
 }
 export function hudBar(me, info) {
-  const key = [me.team, ...info.gear].join('/')
+  const key = [me.team, me.style, ...info.gear].join('/')
   if (key !== signature) {
     buildBar(me, info)
     signature = key

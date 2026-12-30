@@ -8,7 +8,8 @@ import { texture, assetTasks } from './materials.js'
 import { Optics } from './camera.js'
 import { Particles } from './particles.js'
 import { Fleet } from './fleet.js'
-import { firearm, operator, palette } from './models.js'
+import { firearm, palette } from './models.js'
+import { Person, arms, rehearsal, stance } from './characters.js'
 import { landmarks, groundAt, distance, rayWall, clamp, stepFoot, carHit, separateCars } from './world.js'
 
 const vec = (...a) => new T.Vector3(...a)
@@ -65,35 +66,15 @@ export class Renderer {
     )
     disc.rotation.x = -Math.PI / 2
     disc.position.y = 0.073
-    const protos = [0, 1].map((t) => [operator(t, true), operator(t, false)])
     this.hot = new T.MeshBasicMaterial({ color: new T.Color(4, 0.01, 4) })
     this.people = Array.from({ length: 2 + SQUAD * 2 }, (_, i) => {
-      const root = new T.Group(),
-        levels = protos[i < 2 ? i : Number(i > 1 + SQUAD)].map((proto) => {
-          const model = proto.clone(),
-            [body, ...legs] = model.children
-          const meshes = []
-          model.traverse((o) => {
-            if (!o.isMesh) return
-            o.layers.enable(2)
-            meshes.push([o, o.material])
-          })
-          root.add(model)
-          return {
-            model,
-            body,
-            legs,
-            weapons: [0, 1, 2].map((i) => body.getObjectByName('weapon' + i)),
-            knees: legs.map((l) => l.getObjectByName('shin')),
-            meshes,
-          }
-        })
-      root.visible = false
-      const base = disc.clone()
-      base.scale.set(1.25, 1.2, 1)
-      root.add(base)
-      scene.add(root)
-      return { root, levels, base, look: 0 }
+      const person = new Person(i < 2 ? i : Number(i > 1 + SQUAD))
+      person.root.visible = false
+      person.base = disc.clone()
+      person.base.scale.set(1.25, 1.2, 1)
+      person.root.add(person.base)
+      scene.add(person.root)
+      return person
     })
     this.fleet = new Fleet(scene, this.particles, disc)
     this.devices = new Devices(scene)
@@ -101,15 +82,17 @@ export class Renderer {
       this.vm.environment = scene.environment
       this.vm.environmentIntensity = 0.94
       this.r.shadowMap.needsUpdate = true
-      // Stand a marked rival in view too, so the first scan of a match has nothing left to compile.
-      const { root } = this.people[1],
-        marks = [{ root, floor: 0, strength: 1 }]
-      root.position.z = -4
-      root.visible = true
+      // Show every character behind the loading screen, one of them marked, so a match has nothing left to
+      // upload or compile.
+      const cast = rehearsal(scene),
+        marks = [{ root: cast.people[2].root, floor: 0, strength: 1 }]
+      this.sleeves({ team: 0, style: 0, tone: 0 })
+      for (const g of this.guns) g.root.visible = true
       this.fleet.rehearse(() =>
         this.optics.render(scene, this.camera, this.vm, this.vcam, {}, 0, 0, false, false, marks),
       )
-      root.visible = false
+      for (const g of this.guns) g.root.visible = false
+      cast.clear()
     })
     this.shells = []
     this.rays = []
@@ -166,6 +149,18 @@ export class Renderer {
       this.rays.push(ray)
     }
   }
+  // Put the player's own sleeves and hands on their weapons.
+  sleeves({ team, style, tone }) {
+    const key = [team, style, tone].join()
+    if (key === this.sleeve) return
+    this.sleeve = key
+    this.guns.forEach((g, i) => {
+      g.arms?.removeFromParent()
+      if (i < team * 3 || i > team * 3 + 2) return
+      g.arms = arms(team * 2 + style, tone, i % 3)
+      g.root.add(g.arms)
+    })
+  }
   reset(fresh = true) {
     this.pos = this.witness = null
     this.body.reset()
@@ -192,7 +187,7 @@ export class Renderer {
         ? vec((unit.weapon === 2 ? 0.196 : 0.15) * (1 - this.ads), unit.weapon === 2 ? -0.17 : -0.153, -0.87)
             .applyQuaternion(this.camera.quaternion)
             .add(this.camera.position)
-        : vec(unit.x, unit.y + 1.3, unit.z)
+        : this.people[f.id].muzzle(unit)
       const end = vec(f.x, f.y, f.z)
       const ray = this.rays.find((p) => p.life <= 0)
       if (ray) {
@@ -271,22 +266,6 @@ export class Renderer {
       }
     this.devices.update(s, this.t)
   }
-  // Seat a rider on the bench. The hips follow the cart while the upper body turns to aim.
-  sit(person, u, cart, { body, legs, knees }, k) {
-    const { root } = person,
-      seat = joyride.seats[u.seat],
-      hips = 0.905
-    cart.body.localToWorld(root.position.set(seat.x, -0.035, -seat.z - 0.06))
-    cart.body.getWorldQuaternion(root.quaternion)
-    person.look = u.seat ? angle(person.look, cart.yaw - u.yaw, k) : cart.steer * -0.09
-    body.rotation.set(u.seat ? clamp(u.pitch, -0.5, 0.6) * 0.8 : -0.05, person.look, 0, 'YXZ')
-    body.position.set(0, hips, 0).sub(vec(0, hips, 0).applyEuler(body.rotation))
-    for (let i = 0; i < 2; i++) {
-      legs[i].position.y = hips
-      legs[i].rotation.x = 1.44
-      knees[i].rotation.x = -1.38
-    }
-  }
   // Watch the blast that took you out from outside, circling slowly on the side with the most room.
   watch(c) {
     const w = this.witness,
@@ -332,41 +311,35 @@ export class Renderer {
     this.bearing = lift?.yaw
     for (const u of s.units) {
       const person = this.people[u.id],
-        { root, levels, base } = person,
+        { root, base } = person,
         cart = u.car >= 0 ? this.fleet.carts[u.car] : null,
-        hidden = u.dead > 0 || (u.id === team && !cart)
-      const k = !root.visible || distance(root.position, u) > 5 ? 1 : 1 - Math.exp(-dt * 17)
+        hidden = u.dead > 0 || (u.id === team && !cart),
+        fresh = !root.visible || distance(root.position, u) > 5,
+        k = fresh ? 1 : 1 - Math.exp(-dt * 17)
       root.visible = !hidden
       if (hidden) continue
-      const lod = distance(me, u) < (scoped ? 78 : 17) ? 0 : 1
-      const { model, body, legs, knees, weapons, meshes } = levels[lod]
-      weapons.forEach((gun, k) => (gun.visible = k === u.weapon && u.seat !== 0))
-      model.visible = true
-      levels[1 - lod].model.visible = false
+      if (fresh) person.settle()
+      person.dress(u.team * 2 + u.style, u.tone)
+      person.hold(stance(u))
+      person.show({
+        weapon: u.weapon,
+        armed: u.seat !== 0,
+        near: distance(me, u) < (scoped ? 78 : 17),
+        // From a passenger seat you see your own lap, not the inside of your head.
+        own: u.id === team && !driving && !me.dead,
+        hot: thermal && this.hot,
+      })
       base.visible = !cart
-      // From a passenger seat you see your own legs, not the inside of your helmet.
-      body.visible = u.id !== team || driving || !!me.dead
-      for (const [o, m] of meshes) o.material = thermal ? this.hot : m
       if (cart) {
-        this.sit(person, u, cart, levels[lod], k)
+        person.ride(u, cart, k)
         continue
       }
       root.position.lerp(vec(u.x, u.y, u.z), k)
       root.rotation.set(0, angle(root.rotation.y, -u.yaw, k), 0)
-      const amp = Math.min(1, u.speed / 5.5),
-        phase = time * 11.4 + u.id
-      const stride = Math.sin(phase) * amp,
-        crouch = u.crouch ? 0.51 : 0
-      body.rotation.set(-(amp * 0.073 + crouch * 0.21), stride * 0.09, 0, 'XYZ')
-      body.position.set(0, -crouch + Math.abs(stride) * 0.044, -body.rotation.x * 0.84)
-      for (let i = 0; i < 2; i++) {
-        const knee = Math.max(0, Math.cos(phase) * (i ? 1 : -1)) * amp
-        legs[i].position.y = 0.905 - crouch
-        legs[i].rotation.x = stride * (i ? 0.55 : -0.55) + knee * 0.46 + crouch * 1.98
-        knees[i].rotation.x = -knee * 1.12 - crouch * 3.86
-      }
+      person.walk(u, dt, time)
       base.position.y = 0.095 + groundAt(u) - u.y
     }
+    this.sleeves(me)
     for (let i = 0; i < s.zones.length; i++) {
       const { m, flag } = this.arena.flags[i]
       m.color.set(palette[s.zones[i].owner] || palette[2])
@@ -480,14 +453,16 @@ export class Renderer {
     if (this.gun) this.gun.root.visible = false
     const g = (this.gun = this.guns[me.weapon + team * 3]),
       a = this.ads
+    // Hold the pistol further out, so both hands stay in view.
+    const [hx, hy, hz] = me.weapon === 2 ? [0.15, -0.105, -0.5] : [0.205, -0.142, -0.385]
     const reload = info.reload ? Math.sin((Math.PI * info.reload) / info.total) : 0
     const lower = !input.fire && !zoom ? rig.run * 0.23 : 0
     g.root.visible = true
     g.magazine.position.y = -0.224 - reload * 0.28
     g.root.position.set(
-      mix(0.205 + 0.022 * bob + rig.bank * 0.038, 0, a),
-      mix(-0.142 + 0.018 * Math.cos(this.body.stride * 2) * walk, -0.016, a) - reload * 0.05 - lower * 0.38,
-      -0.385 + this.kick * 0.062,
+      mix(hx + 0.022 * bob + rig.bank * 0.038, 0, a),
+      mix(hy + 0.018 * Math.cos(this.body.stride * 2) * walk, -0.016, a) - reload * 0.05 - lower * 0.38,
+      mix(hz, -0.385, a) + this.kick * 0.062,
     )
     g.root.rotation.set(
       this.kick * 0.077 + reload * 0.38 - lower,

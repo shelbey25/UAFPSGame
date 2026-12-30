@@ -140,7 +140,9 @@ const finish =
       shadow+=w.x*w.y*step(texture2D(actorDepth,(floor(cell)+corner+.5)/2048.).r+.0013,p.z);
     }
     float direct=visibility((shadowVP*vec4(world,1.)).xyz);
-    return 1.-shadow*(.184+.5*direct);
+    // People mark the side that faces away from the sun, which is dark already.
+    float facing=min(1.,texture2D(frame,v).a);
+    return 1.-shadow*facing*(.184+.5*direct);
   }
   // Paired horizon taps cancel the local slope on flat ground.
   float contact(vec3 pos){

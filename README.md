@@ -1,6 +1,6 @@
 # Crimson Front
 
-A two-player WebGL territory-control game for desktop browsers. Each commander leads four AI teammates in a five-versus-five match. Practice mode gives the other command slot to the computer.
+A two-player WebGL territory-control game for desktop browsers. Frat Guys take on Sorority Girls in a five-versus-five match, and each commander leads four AI teammates. Practice mode gives the other command slot to the computer.
 
 ## Explore Tuscaloosa
 
@@ -18,9 +18,20 @@ Use Node.js 22 or newer. On a fresh checkout, run `npm ci` once. Run `npm start`
 
 The Node server is intended for a trusted local network. The public Sites build runs the simulation in a host browser Web Worker and uses a separate room service. Some Wi-Fi networks block connections between devices. Both clients can also connect from separate browser windows on one computer for testing.
 
+## Choose your character
+
+Open [**Characters**](previews/characters.jpg) to pick who you play and one of eight skin tones. Drag the turntable to spin it and scroll to look closer. Your choice is saved in this browser.
+
+| Side           | Characters                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Frat Guys      | **Frat Guy 1** wears a crimson polo, khaki shorts and a backwards cap. **Frat Guy 2** wears a navy blazer and a red tie.             |
+| Sorority Girls | **Sorority Girl 1** wears a navy top and a white pleated skirt. **Sorority Girl 2** wears a red ruffled romper and tall white boots. |
+
+Your character decides your side in practice and when you host. Whoever joins leads the other side, as the character they last chose for it. You can also give each AI teammate a character and skin tone on **Teammates**. Characters differ only in looks. A change shows up in your next match, or when you rejoin the current one.
+
 ## Win the match
 
-Crimson starts with A and Cobalt with E. Approach a terminal on foot and **hold E for eight uninterrupted seconds** within the small illuminated ring. Leaving, releasing the key, firing, reloading or an enemy entering the ring resets the attempt. One operator must complete the hold. A second teammate cannot shorten it. Control transfers directly at completion.
+The Frat Guys start with A and the Sorority Girls with E. Approach a terminal on foot and **hold E for eight uninterrupted seconds** within the small illuminated ring. Leaving, releasing the key, firing, reloading or an enemy entering the ring resets the attempt. One operator must complete the hold. A second teammate cannot shorten it. Control transfers directly at completion.
 
 Each checkpoint earns one point per second. Reach 600 points, lead after seven minutes or eliminate every opposing player while they hold no checkpoints. If your team loses its last checkpoint, surviving players can retake one. Until then, dead players wait on standby. AI teammates automatically return after six seconds at the nearest friendly checkpoint that is not under capture.
 
@@ -58,7 +69,7 @@ A bubble blocks shots in both directions. A barrier blocks movement and shots. P
 
 A **pulse scan** covers an 18 m radius for eight seconds. An **alarm** triggers within 5 m on its floor and then scans a 14 m radius for twelve seconds. During either scan, a red diamond tracks opponents in your view through walls and floors. Any part of a marked opponent's body that is behind something shows as a **solid red shape with a bright outline**, while parts in plain view look normal. Smoke counts as cover. Red dots also appear on the tactical map and minimap. Only the team that marked them sees any of this. Tracking continues for **three seconds** after an opponent leaves the last active scan or the field expires. Re-entry refreshes the timer.
 
-On **Teammates**, select Atlas, Echo, Nova or Scout. Pick a weapon and attachment for each. Rifle users favor medium range. Snipers engage at longer distances and pistol users move faster and close the gap. Teammates can use all six attachments. Teammate equipment stays locked through the match, including reconnects.
+On **Teammates**, select Atlas, Echo, Nova or Scout. Pick a character, skin tone, weapon and attachment for each. Rifle users favor medium range. Snipers engage at longer distances and pistol users move faster and close the gap. Teammates can use all six attachments. Teammate equipment stays locked through the match, including reconnects.
 
 ## Command the team
 
@@ -113,7 +124,7 @@ See the [Joyride](previews/joyride.png), [lounge](previews/lounge.png), [stadium
 
 Open **Settings** with the gear on the title screen or from the match menu. Changes are saved in this browser.
 
-- **Render scale** controls the internal resolution. Try 0.75 on slower GPUs. Hardware acceleration makes a large difference. The first session loads roughly 45 MB of local surface maps and sky data.
+- **Render scale** controls the internal resolution. Try 0.75 on slower GPUs. Hardware acceleration makes a large difference. The first session loads roughly 50 MB of local surface maps, sky data and characters.
 - **Volumetric haze** sets the density of the sunlit fog. The default is 1. Lower it toward 0.45 to improve visibility in the distance.
 - **Motion blur** affects camera movement. Set it to 0 to switch it off. Aiming disables blur automatically. The weapon and HUD stay sharp.
 - **Lens effects & distortion** toggles the lens effects. **Reduce flash brightness** dims the flash overlay, fire particles and burst lighting.
@@ -135,9 +146,10 @@ The current map supersedes the compressed layout from the original KMZ and text 
 - `public/lofts.js` fits rooms to mapped shells and supplies the same oriented boxes to navigation, collision, the tactical map and `loft-art.js`. `public/cart.js` and `public/fleet.js` model and animate the Joyrides.
 - `public/materials.js` layers large-scale weathering over tiled PBR textures. A low directional light lines up with the HDR sky. A cached 4096 × 2048 shadow map handles fixed objects and a separate 2048 × 2048 map follows nearby moving objects.
 - `public/camera.js` traces 12, 26 or 40 samples per fog pixel through the sun shadows at half width and height. The final pass combines the scene, depth-aware camera blur, contact shadows, bloom, the weapon layer, a warm color grade and ACES tone mapping.
+- `public/characters.js` loads the four characters from `public/assets/characters` and moves them with a nine-joint skeleton. Each file holds separate arms for rifles, pistols and the steering wheel, and a lighter version of the whole person for distance and shadows. One shader colors every skin tone. `public/stage.js` draws the menu turntable and portraits.
 - `public/xray.js` redraws marked opponents against the finished depth buffer to find the parts that are covered. The final pass in `camera.js` paints those parts red. It adds no work while nobody is marked.
 - `public/particles.js` uses instanced GPU particles for sparks, dust, muzzle flashes, smoke, gas and explosive bursts. Flash grenades, triggered traps and explosive rounds produce the bursts. Damage and hit detection are still controlled by the simulation. `public/render.js` animates the scene and integrates these effects.
-- `public/app.js`, `map.js`, and `audio.js` handle controls, UI, squad orders and synthesized effects. The [menu illustration and generation prompt](ART.md) are separate from the real-time scene.
+- `public/app.js`, `map.js`, and `audio.js` handle controls, UI, squad orders and synthesized effects. [ART.md](ART.md) explains where the menu pictures come from.
 - Dependencies are Three.js, ws and Fontsource packages for Anton, Barlow Condensed and Inter. All runtime assets are served locally.
 
 ## Material credits
@@ -146,3 +158,5 @@ The textures and HDR environment in `public/assets/surfaces` come from [Poly Hav
 
 - The sky uses [Qwantani Sunset (Pure Sky)](https://polyhaven.com/a/qwantani_sunset_puresky) by Greg Zaal and Jarod Guest.
 - The original six surface sets are [Red Brick 03](https://polyhaven.com/a/red_brick_03), [Asphalt 02](https://polyhaven.com/a/asphalt_02), [Concrete Pavement 03](https://polyhaven.com/a/concrete_pavement_03), [Leafy Grass](https://polyhaven.com/a/leafy_grass), [Tree Bark 03](https://polyhaven.com/a/tree_bark_03) and [Metal Plate](https://polyhaven.com/a/metal_plate). Each includes 1K color, OpenGL normal and packed occlusion, roughness and metalness maps.
+
+The four characters were made for this game. Their bodies start from the [MakeHuman](http://www.makehumancommunity.org) base mesh, which is [CC0](https://creativecommons.org/publicdomain/zero/1.0/). [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT) compresses the files, and the decoder that comes with Three.js reads them.

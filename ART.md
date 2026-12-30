@@ -1,4 +1,10 @@
-The built-in image generation tool created [the menu illustration](public/assets/front.png) with this prompt.
+# Menu pictures
+
+[The home picture](public/assets/squad.jpg) is a still from the game's own renderer. It shows all four characters and a Joyride in front of Denny Chimes. The other pages sit on [the same view without people](public/assets/dusk.jpg), blurred by the stylesheet. Render both again if the characters change.
+
+## Earlier illustration
+
+The home page used [this illustration](public/assets/front.png) before the characters arrived. The built-in image generation tool created it with this prompt.
 
 Use case: stylized-concept
 Asset type: premium multiplayer FPS videogame main menu key art, landscape widescreen 16:9 full bleed 2048x1152. Artwork only, absolutely NO words, NO logos, NO UI, no borders.

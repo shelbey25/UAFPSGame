@@ -13,6 +13,7 @@ const files = {
   '/HDRLoader.js': 'three/examples/jsm/loaders/HDRLoader.js',
   '/three.module.js': 'three/build/three.module.js',
   '/three.core.js': 'three/build/three.core.js',
+  '/meshopt_decoder.js': 'three/examples/jsm/libs/meshopt_decoder.module.js',
   '/anton.woff2': '@fontsource/anton/files/anton-latin-400-normal.woff2',
   '/barlow.woff2': '@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff2',
   '/inter.woff2': '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2',
@@ -116,6 +117,7 @@ wss.on('connection', (ws, req) => {
         r.players[t] = ws
         if (!r.game) newGame(r)
         else {
+          r.game.load(t, ws.kit)
           send(ws, { type: 'start', team: t, solo: false, code: r.code })
           send(r.players[1 - t], { type: 'joined' })
         }
@@ -124,8 +126,10 @@ wss.on('connection', (ws, req) => {
         do {
           code = Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[randomInt(32)]).join('')
         } while (rooms.has(code))
-        ws.team = 0
-        const r = { code, solo: m.type === 'solo', players: [ws, null] }
+        // Hosts play for the side of their character. Whoever joins gets the other one.
+        const t = Number(m.kit?.side === 1)
+        ws.team = t
+        const r = { code, solo: m.type === 'solo', players: t ? [null, ws] : [ws, null] }
         rooms.set(code, r)
         ws.room = r
         if (r.solo) newGame(r)

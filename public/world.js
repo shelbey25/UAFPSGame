@@ -21,7 +21,8 @@ export { rng } from './random.js'
 export const LIMIT = 600,
   DURATION = 420,
   RADIUS = 10
-export const teams = ['Crimson', 'Cobalt']
+export const teams = ['Frat Guys', 'Sorority Girls'],
+  houses = ['Frat', 'Sorority'] // Short forms, as in "Frat Atlas".
 export const kits = [
   {
     name: 'AR-28',

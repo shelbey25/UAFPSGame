@@ -1,7 +1,7 @@
 import * as T from './three.module.js'
-import { Batch } from './campus.js'
+import { Batch } from './batch.js'
 import { texture } from './materials.js'
-import { rng } from './world.js'
+import { rng } from './random.js'
 const dark = 0x202427,
   grey = 0x3a4045,
   steel = 0x7c8182,
@@ -87,170 +87,9 @@ metal.plain.onBeforeCompile = (shader) => {
   )
 }
 const PI = Math.PI
-const torso = [
-  [0, 0],
-  [0.166, 0.0],
-  [0.189, 0.053],
-  [0.197, 0.24],
-  [0.248, 0.41],
-  [0.261, 0.5],
-  [0.196, 0.556],
-  [0.126, 0.587],
-  [0, 0.59],
-]
-const sleeve = [
-  [0, 0],
-  [0.074, 0.003],
-  [0.09, 0.055],
-  [0.105, 0.143],
-  [0.088, 0.19],
-  [0.102, 0.229],
-  [0.099, 0.289],
-  [0.079, 0.341],
-  [0, 0.36],
-]
-const thigh = [
-  [0, -0.458],
-  [0.083, -0.453],
-  [0.092, -0.365],
-  [0.109, -0.323],
-  [0.12, -0.208],
-  [0.124, -0.075],
-  [0.101, 0],
-  [0, 0],
-]
-const calf = [
-  [0, -0.38],
-  [0.07, -0.379],
-  [0.085, -0.3],
-  [0.102, -0.196],
-  [0.098, -0.14],
-  [0.082, 0],
-  [0, 0],
-]
-const helmet = [
-  [0, -0.16],
-  [0.099, -0.143],
-  [0.143, -0.074],
-  [0.149, 0.008],
-  [0.144, 0.068],
-  [0.126, 0.105],
-  [0.091, 0.139],
-  [0.057, 0.152],
-  [0, 0.157],
-]
-export function operator(team, close = true) {
-  const root = new T.Group(),
-    b = new Batch(close),
-    detail = new Batch(),
-    red = palette[team],
-    segs = close ? 26 : 9
-  function shell(x, y, z, points, w, h, d, c, type, rx = 0, rz = 0) {
-    b.profile(x, y, z, points, w, h, d, c, close ? type : 'plain', 0, rx, rz, segs)
-  }
-  shell(0, 0.867, 0, torso, 1, 1, 0.71, 0x2d3031, 'fabric')
-  shell(0, 1.682, -0.038, helmet, 1.09, 1.12, 1.26, red, 'armor')
-  b.box(0, 0.899, 0, 0.455, 0.168, 0.319, 0x252527)
-  b.box(0, 1.217, 0.146, 0.38, 0.487, 0.166, 0x303434)
-  b.box(0, 1.245, -0.146, 0.401, 0.354, 0.112, red, close ? 'armor' : 'plain')
-  b.box(0, 1.298, -0.212, 0.302, 0.198, 0.075, dark)
-  b.cyl(0, 1.475, -0.034, 0.304, 0.115, red)
-  if (close) {
-    b.oval(0, 1.695, -0.104, 0.322, 0.169, 0.314, 0x5b5149, 'visor')
-    b.oval(0, 1.585, -0.137, 0.246, 0.117, 0.208, dark)
-    for (let i = 0; i < 5; i++) {
-      detail.box(0, 1.071 + i * 0.048, 0.24, 0.298, 0.017, 0.022, grey)
-      detail.box(0, 1.57 + i * 0.012, -0.242, 0.105, 0.006, 0.022, rubber)
-    }
-    b.box(0, 1.373, 0.24, 0.206, 0.061, 0.029, red, 'armor')
-    for (const i of [-1, 1]) {
-      b.cyl(i * 0.157, 1.658, -0.026, 0.119, 0.053, rubber, 'plain', 0, 0, PI / 2)
-      b.cyl(i * 0.182, 1.658, -0.026, 0.068, 0.025, steel, 'plain', 0, 0, PI / 2)
-      for (let j = -5; j <= 5; j++) {
-        const a = j * 0.265
-        detail.box(
-          i * 0.036,
-          1.687 + 0.169 * Math.cos(a),
-          -0.031 + 0.175 * Math.sin(a),
-          0.019,
-          0.009,
-          0.054,
-          white,
-          'plain',
-          0,
-          a,
-        )
-      }
-      b.box(i * 0.146, 1.198, 0.246, 0.043, 0.428, 0.028, rubber)
-      b.box(i * 0.156, 1.37, -0.139, 0.059, 0.246, 0.096, grey, 'fabric')
-      b.box(i * 0.167, 0.902, -0.157, 0.124, 0.135, 0.111, grey, 'fabric')
-      b.box(i * 0.171, 1.021, 0.162, 0.12, 0.211, 0.151, 0x3b3b34, 'fabric')
-    }
-  } else b.box(0, 1.69, -0.195, 0.275, 0.101, 0.069, 0x302928)
-  for (const i of [-1, 1]) {
-    const shoulder = i * 0.244
-    shell(i * 0.28, 1.034, -0.05, sleeve, 1, 1, 0.96, 0x282c2d, 'fabric', 0.1, i * 0.155)
-    shell(i * 0.213, 1.111, -0.422, sleeve, 0.91, 1.11, 0.88, 0x313333, 'fabric', 1.85, -i * 0.26)
-    if (close) {
-      b.oval(shoulder, 1.329, -0.028, 0.25, 0.255, 0.253, red, 'armor')
-      b.oval(shoulder, 1.291, -0.026, 0.254, 0.049, 0.263, white)
-      b.oval(i * 0.151, 1.149, -0.406, 0.157, 0.137, 0.213, dark, 'fabric')
-    } else b.box(shoulder, 1.319, -0.024, 0.209, 0.221, 0.223, red)
-  }
-  const body = b.build(root, metal, false)
-  for (let weapon = 0; weapon < 3; weapon++) {
-    const gun = new Batch(close)
-    const pistol = weapon === 2,
-      sniper = weapon === 1
-    gun.box(0.077, 1.27, pistol ? -0.485 : -0.451, 0.092, 0.124, pistol ? 0.298 : 0.701, grey)
-    gun.box(0.077, 1.16, -0.448, 0.071, 0.16, 0.099, dark)
-    if (!pistol) {
-      gun.box(0.077, 1.338, -0.423, 0.083, 0.081, 0.152, rubber)
-      gun.cyl(
-        0.077,
-        1.27,
-        sniper ? -1 : -0.857,
-        0.054,
-        sniper ? 0.605 : 0.292,
-        steel,
-        'plain',
-        0,
-        Math.PI / 2,
-      )
-      gun.box(0.077, 1.25, -0.615, 0.1, 0.146, 0.041, red)
-      if (sniper) {
-        gun.cyl(0.077, 1.404, -0.429, 0.108, 0.398, dark, 'plain', 0, Math.PI / 2)
-        gun.cyl(0.077, 1.404, -0.637, 0.087, 0.034, 0x408eaa, 'plain', 0, Math.PI / 2)
-      }
-    }
-    gun.build(body, metal, false).name = 'weapon' + weapon
-  }
-  if (close) detail.build(body, metal, false)
-  for (const side of [-1, 1]) {
-    const upper = new Batch(close),
-      lower = new Batch(close)
-    upper.profile(0, 0, 0, thigh, 1, 1, 1.09, 0x3c4142, 'plain', 0, 0, 0, segs)
-    lower.profile(0, 0, 0, calf, 1, 1, 1.09, 0x333839, 'plain', 0, 0, 0, segs)
-    lower.box(0, -0.392, -0.052, 0.184, 0.165, 0.306, dark)
-    lower.box(0, -0.454, -0.049, 0.19, 0.053, 0.322, rubber)
-    lower.box(0, -0.028, -0.089, 0.165, 0.201, 0.1, dark)
-    if (close) {
-      upper.box(side * 0.09, -0.188, 0, 0.096, 0.152, 0.189, dark)
-      upper.cyl(0, -0.247, 0, 0.245, 0.033, rubber)
-      lower.cyl(0, -0.323, 0, 0.184, 0.069, dark)
-      lower.box(0, -0.03, -0.138, 0.117, 0.127, 0.031, grey)
-    }
-    const hip = upper.build(root, metal, false),
-      knee = lower.build(hip, metal, false)
-    hip.position.set(side * 0.125, 0.905, 0)
-    knee.position.set(0, -0.422, 0)
-    knee.name = 'shin'
-  }
-  return root
-}
 // Receiver origin is on the sight line, 0.32 m ahead of the view camera.
-export function firearm(id, team) {
-  const b = new Batch('hero'),
+export function firearm(id, team, detail = 'hero') {
+  const b = new Batch(detail),
     sniper = id === 1,
     pistol = id === 2,
     red = palette[team]
@@ -347,60 +186,20 @@ export function firearm(id, team) {
       }
       box(0, -0.019, 0.027, 0.024, 0.004, 0.004, 0xe92322, 'tail')
     }
-    b.oval(-0.026, -0.153, -0.307, 0.133, 0.091, 0.163, dark, 'fabric')
-    b.oval(-0.075, -0.113, -0.295, 0.057, 0.103, 0.131, grey, 'fabric')
-    for (let i = 0; i < 4; i++) {
-      b.oval(-0.086, -0.098, -0.246 - i * 0.03, 0.048, 0.079, 0.034, dark, 'fabric')
-      b.oval(-0.104, -0.101, -0.246 - i * 0.03, 0.026, 0.046, 0.027, grey)
-    }
-    b.oval(-0.071, -0.077, -0.258, 0.047, 0.064, 0.127, dark, 'fabric', -0.17, -0.21)
-    // Tapered sleeve, wrist seal, raised seam and fastening strap.
-    b.profile(
-      -0.139,
-      -0.245,
-      -0.182,
-      [
-        [0.027, -0.22],
-        [0.078, -0.2],
-        [0.085, -0.13],
-        [0.074, -0.109],
-        [0.083, -0.086],
-        [0.08, -0.051],
-        [0.072, -0.035],
-        [0.076, -0.023],
-        [0.065, 0.054],
-        [0.059, 0.102],
-        [0.029, 0.168],
-        [0, 0.17],
-      ],
-      1,
-      1,
-      1,
-      0x343b39,
-      'fabric',
-      -0.49,
-      -0.92,
-      -0.09,
-      42,
-    )
-    for (const [i, r, h, col] of [
-      [0, 0.145, 0.041, rubber],
-      [0.027, 0.143, 0.013, red],
-      [0.041, 0.126, 0.013, grey],
-    ]) {
-      b.cyl(-0.13 + i * 0.35, -0.212 + i * 0.56, -0.223 - i * 0.77, r, h, col, 'plain', -0.49, -0.92, -0.09)
-    }
-    box(-0.194, -0.203, -0.236, 0.022, 0.039, 0.054, dark, 'plain', -0.49, -0.92, -0.09)
-    box(-0.206, -0.198, -0.237, 0.012, 0.023, 0.037, steel, 'plain', -0.49, -0.92, -0.09)
   } else {
     tube(0, -0.072, -0.135, 0.052, 0.06, rubber)
     box(0, -0.02, -0.118, 0.011, 0.023, 0.015, red)
     for (const s of [-1, 1]) box(0.024 * s, -0.021, 0.083, 0.013, 0.019, 0.037, steel)
   }
-  box(0.015, -0.191, 0.066, 0.089, 0.155, 0.113, rubber, 'plain', 0, 0.22)
-  box(0.063, -0.186, 0.099, 0.098, 0.137, 0.148, grey)
-  box(0.115, -0.275, 0.172, 0.143, 0.173, 0.24, dark, 'plain', 0.44, 0.63)
-  box(0.122, -0.268, 0.17, 0.151, 0.166, 0.092, red, 'plain', 0.44, 0.63)
+  // Slim grip, guard and trigger, sized for a bare hand.
+  box(0, -0.2, 0.08, 0.05, 0.158, 0.068, rubber, 'plain', 0, 0.26)
+  box(0, -0.272, 0.1, 0.055, 0.016, 0.075, dark, 'plain', 0, 0.26)
+  for (const s of [-1, 1])
+    for (let j = 0; j < 5; j++)
+      box(s * 0.0255, -0.165 - j * 0.019, 0.071 + j * 0.005, 0.004, 0.008, 0.046, dark, 'plain', 0, 0.26)
+  box(0, -0.186, 0.005, 0.02, 0.007, 0.085, dark)
+  box(0, -0.168, -0.038, 0.02, 0.043, 0.007, dark)
+  box(0, -0.16, 0.012, 0.011, 0.036, 0.008, steel, 'plain', 0, -0.32)
   const root = b.build(null, metal, false),
     mag = new Batch(true)
   mag.box(0, 0, 0, 0.068, 0.205, 0.088, grey)
@@ -419,4 +218,22 @@ export function firearm(id, team) {
   stamp.position.set(0, -0.049, pistol ? 0.109 : 0.19)
   root.add(stamp)
   return { root, magazine }
+}
+// The same weapon in a handful of blocks, for people far away and for shadows.
+export function silhouette(id, team) {
+  const b = new Batch(),
+    pistol = id === 2,
+    len = [0.49, 0.67, 0.25][id]
+  b.box(0, -0.085, -0.005, 0.09, 0.115, pistol ? 0.25 : 0.4, grey)
+  b.box(0, -0.2, 0.08, 0.05, 0.158, 0.068, rubber, 'plain', 0, 0.26)
+  b.box(0, -0.224, pistol ? 0.056 : -0.09, 0.068, 0.205, 0.088, dark)
+  if (!pistol) {
+    b.box(0, -0.092, 0.225, 0.082, 0.115, 0.21, rubber)
+    b.box(0, -0.085, -len * 0.7, 0.08, 0.105, len * 0.76, grey)
+    b.box(0, -0.078, -0.18, 0.092, 0.118, 0.04, palette[team])
+    b.cyl(0, -0.079, -len - 0.08, 0.052, 0.26, steel, 'plain', 0, Math.PI / 2)
+    if (id === 1) b.cyl(0, 0.024, 0, 0.13, 0.37, dark, 'plain', 0, Math.PI / 2)
+    else b.box(0, 0.02, -0.01, 0.1, 0.09, 0.05, dark)
+  }
+  return b.build(null, metal, false)
 }

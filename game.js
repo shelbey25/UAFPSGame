@@ -9,6 +9,8 @@ import {
   starterAmmo,
   roster,
   loadout,
+  look,
+  looks,
   canDeploy,
   impact,
   EXPLOSIVE,
@@ -120,6 +122,7 @@ function soldier(id, team, bot, slot) {
     caps: 0,
     mod: 0,
     first: 0,
+    ...look(),
   }
   reset(p)
   return p
@@ -172,9 +175,13 @@ export class Game {
     this.load(1)
   }
   load(t, kit) {
+    const squad = roster(kit?.squad)
+    // Anyone may bring their own look to a match in progress, but weapons are locked once it starts.
+    Object.assign(this.units[t], looks(kit?.looks)[t])
+    squad.forEach(({ style, tone }, slot) => Object.assign(this.units[2 + t * SQUAD + slot], { style, tone }))
     if (this.ticks) return
     this.equip(this.units[t], kit)
-    roster(kit?.squad).forEach(({ weapon, mod }, slot) => {
+    squad.forEach(({ weapon, mod }, slot) => {
       const p = this.units[2 + t * SQUAD + slot]
       p.mod = mod
       p.first = p.weapon = weapon
@@ -1015,6 +1022,8 @@ export class Game {
         yaw: p.yaw,
         pitch: p.pitch,
         team: p.team,
+        style: p.style,
+        tone: p.tone,
         speed: p.speed,
         crouch: p.crouch,
         car: p.car,
