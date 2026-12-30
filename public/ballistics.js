@@ -1,6 +1,6 @@
 // How rounds and throwables behave. The server plays the match by these rules, and the client draws the
 // crosshair, the recoil and the throwing arc from the same ones, so the screen always tells the truth.
-import { kits, rayWall, free, clamp } from './world.js'
+import { kits, rayWall, free, clamp, ground, pierce } from './world.js'
 
 const LASER = 0,
   STABILIZER = 2,
@@ -73,19 +73,29 @@ export function launch(p, kind, walls) {
   const v = 21 * Math.cos(p.pitch)
   return { kind, x, y, z, vx: dx * v, vz: dz * v, vy: 21 * Math.sin(p.pitch) + 3.7, time: 1.38 }
 }
-// Move a throwable along by one tick. Returns true once it lands or goes off.
-export function glide(s, walls) {
+// Ids of the library glass between someone and the hand they throw from.
+export const atHand = (p, s, broken) =>
+  pierce(p.x, s.y, p.z, s.x - p.x, 0, s.z - p.z, 1, broken).map(({ id }) => id)
+// Move a throwable along by one tick. Returns true once it lands or goes off. `smash` is told about each window
+// or light of the library it flies through: the id, the point and the direction.
+export function glide(s, walls, broken, smash) {
   s.time -= TICK
   s.vy -= 19 * TICK
   // Sweep the whole arc to prevent tunneling through thin walls or ceilings.
   const d = sweep(walls, s.x, s.y, s.z, s.vx, s.vy, s.vz, TICK, 0.04)
   const travel = Math.max(0, d - 0.0002)
+  for (const { id, t } of pierce(s.x, s.y, s.z, s.vx, s.vy, s.vz, travel, broken, 0.04)) {
+    smash(id, { x: s.x + s.vx * t, y: s.y + s.vy * t, z: s.z + s.vz * t }, [s.vx, s.vy, s.vz])
+    s.vx *= 0.75
+    s.vz *= 0.75
+  }
   s.x += s.vx * travel
   s.z += s.vz * travel
   s.y += s.vy * travel
-  const floor = s.y <= 0.12 || (s.vy < 0 && !free(s.x, s.z, 0.06, s.y - 0.09, walls))
+  const low = ground(s.x, s.z) + 0.12,
+    floor = s.y <= low || (s.vy < 0 && !free(s.x, s.z, 0.06, s.y - 0.09, walls))
   if (floor) {
-    s.y = Math.max(0.12, s.y)
+    s.y = Math.max(low, s.y)
     s.vy = Math.abs(s.vy) * 0.3
     s.vx *= 0.62
     s.vz *= 0.62
@@ -102,11 +112,12 @@ export function glide(s, walls) {
   return floor
 }
 // Every tick of the flight ahead, from where a throwable is now to where it lands or goes off.
-export function flight(s, walls) {
+export function flight(s, walls, broken = []) {
   const q = { ...s },
-    path = [{ x: q.x, y: q.y, z: q.z }]
+    path = [{ x: q.x, y: q.y, z: q.z }],
+    gone = [...broken]
   for (let i = 0, done = false; i < 240 && !done; i++) {
-    done = glide(q, walls)
+    done = glide(q, walls, gone, (id) => (gone[id] = 1))
     path.push({ x: q.x, y: q.y, z: q.z })
   }
   return path

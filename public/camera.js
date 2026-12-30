@@ -1,4 +1,5 @@
 import * as T from './three.module.js'
+import { airChunk, insideChunk, shared } from './gorgas-finishes.js'
 import { breakup } from './materials.js'
 import { Xray } from './xray.js'
 
@@ -21,6 +22,26 @@ const common = `
     if(any(lessThan(coord,vec3(0.)))||any(greaterThan(coord,vec3(1.))))return .88;
     float z=unpackRGBAToDepth(texture2D(occlusion,coord.xy));
     return step(coord.z-.00013,z);
+  }
+`
+// People, weapons and gadgets are lit for the open air. Inside the library they only get the light of the room they
+// are in. Its own surfaces write an alpha of two, because they have taken that light already.
+const indoor =
+  common +
+  airChunk +
+  insideChunk +
+  `
+  void main(){
+    vec4 c=texture2D(frame,screen);
+    float depth=texture2D(zBuffer,screen).r, bare=1.-clamp(c.a-1.,0.,1.);
+    if(bare>.01&&depth<.999998){
+      vec3 p=inFrame(reconstruct(screen,depth));
+      float room=within(p)*bare;
+      // Flashes, tracers and screens shine by themselves.
+      room*=1.-smoothstep(1.4,3.,max(c.r,max(c.g,c.b)));
+      if(room>0.)c.rgb*=mix(vec3(1.),min(vec3(1.),airLight(p)*.15),room);
+    }
+    gl_FragColor=c;
   }
 `
 // Quarter-area scattering buffer. March in light space through the cached
@@ -140,9 +161,10 @@ const finish =
       shadow+=w.x*w.y*step(texture2D(actorDepth,(floor(cell)+corner+.5)/2048.).r+.0013,p.z);
     }
     float direct=visibility((shadowVP*vec4(world,1.)).xyz);
-    // People mark the side that faces away from the sun, which is dark already.
-    float facing=min(1.,texture2D(frame,v).a);
-    return 1.-shadow*facing*(.184+.5*direct);
+    // People mark the side that faces away from the sun, which is dark already. Rooms only have shadows where
+    // the sun falls in through a window.
+    float mark=texture2D(frame,v).a;
+    return 1.-shadow*min(1.,mark)*mix(.184+.5*direct,.8*direct,step(1.5,mark));
   }
   // Paired horizon taps cancel the local slope on flat ground.
   float contact(vec3 pos){
@@ -244,7 +266,11 @@ const finish =
         c.r=mix(c.r,texture2D(frame,v+d).r,.36);
         c.b=mix(c.b,texture2D(frame,v-d).b,.36);
       }
-      if(depth<.999998)c*=shadows(pos)*contact(pos);
+      if(depth<.999998){
+        // Rooms bring soft shade of their own, so this only has to pick out the small things.
+        float bare=step(texture2D(frame,v).a,1.5);
+        c*=shadows(pos)*mix(1.,contact(pos),.4+.6*bare);
+      }
       vec4 mist=texture2D(haze,v);
       // Suppress depth bleeding from bright sky onto foreground fine detail.
       vec2 q=pixel*2.;
@@ -325,6 +351,7 @@ export class Optics {
     this.scene = buffer(type, true)
     this.view = buffer(type, true)
     this.haze = buffer(type)
+    this.rooms = type === T.HalfFloatType && buffer(type)
     this.glow = buffer(type)
     this.glow.texture.generateMipmaps = true
     this.glow.texture.minFilter = T.LinearMipmapLinearFilter
@@ -389,9 +416,9 @@ export class Optics {
     for (const [name, value] of Object.entries(props)) this.uniforms[name] = { value }
     this.xray = new Xray(r, this.uniforms)
     this.uniforms.marked.value = this.xray.target.texture
-    const pass = (fragmentShader) =>
+    const pass = (fragmentShader, more) =>
       new T.ShaderMaterial({
-        uniforms: this.uniforms,
+        uniforms: { ...this.uniforms, ...more },
         vertexShader,
         fragmentShader,
         depthTest: false,
@@ -399,6 +426,7 @@ export class Optics {
       })
     this.extract = pass(brightPass)
     this.adapt = pass(adaptation)
+    this.indoor = pass(indoor, shared)
     this.atmosphere = pass(volume)
     this.grade = pass(finish)
     this.quad = new T.Mesh(new T.PlaneGeometry(2, 2), this.grade)
@@ -421,6 +449,7 @@ export class Optics {
     this.r.setSize(w, h, false)
     this.scene.setSize(w, h)
     this.view.setSize(w, h)
+    if (this.rooms) this.rooms.setSize(w, h)
     this.xray.target.setSize(w, h)
     this.glow.setSize(Math.ceil(w / 2), Math.ceil(h / 2))
     this.haze.setSize(Math.ceil(w / 2), Math.ceil(h / 2))
@@ -470,7 +499,8 @@ export class Optics {
     u.bloom.value = settings.bloom ?? 1
     u.clarity.value = settings.quality === 1 ? 0.18 : 0.53
     u.grain.value = (time * 17) % 64
-    u.fog.value = settings.fog ?? 1
+    // The air in the library is clear.
+    u.fog.value = (settings.fog ?? 1) * (1 - 0.85 * shared.indoors.value)
     const spread = (time - this.burst) / 0.7,
       wave = u.shock.value
     u.front.value.z = 0
@@ -484,6 +514,14 @@ export class Optics {
     u.blur.value = cut || ads ? 0 : (settings.blur ?? 0.42) * Math.min(1, 0.01667 / Math.max(0.001, dt))
     u.resetEye.value = this.cut ? 1 : 0
     u.elapsed.value = dt
+    u.frame.value = this.scene.texture
+    const { x, y } = shared.site.value
+    if (this.rooms && !thermal && Math.hypot(c.position.x - x, c.position.z - y) < 110) {
+      this.quad.material = this.indoor
+      r.setRenderTarget(this.rooms)
+      r.render(this.post, vcam)
+      u.frame.value = this.rooms.texture
+    }
     this.quad.material = this.extract
     r.setRenderTarget(this.glow)
     r.render(this.post, vcam)

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { at, local, district } from '../public/district.js'
 import { landmarkPlan, landmarkObstacles, stopsFor } from '../public/walking-plan.js'
+import { floorOf, stroll } from '../public/stroll.js'
+import { doors, levels, wells } from '../public/gorgas.js'
 
 // Run against the same footprints, doors and stairs as the browser, without
 // loading a WebGL scene or downloading map data during the test.
@@ -86,4 +88,41 @@ test('the central Quad stays walkable from the tower to the library steps', () =
   visit(p, ...at(library, 0, library.stairs + 1.2), 'central Quad')
   visit(p, ...at(library, 0, 0), 'front steps')
   assert.equal(p.y, library.rise)
+})
+
+test('the tour can wander through every floor of the library and out the other side', () => {
+  const site = marks.placements.find((m) => m.kind === 'library')
+  const stop = stops.find((s) => s[0] === site.name)
+  const p = { x: stop[1], z: stop[2], y: 0, vx: 0, vz: 0 },
+    seen = new Set()
+  function go(points, label) {
+    for (const { u, v } of points) {
+      const [x, z] = at(site, u, v)
+      for (let left = 700; Math.hypot(p.x - x, p.z - z) > 0.3; left--) {
+        assert.ok(left, label + ' is obstructed at ' + local(site, p.x, p.z) + ' height ' + p.y)
+        const pace = 1.68 / Math.hypot(p.x - x, p.z - z)
+        p.vx = (x - p.x) * pace
+        p.vz = (z - p.z) * pace
+        stroll(plan, p, 1 / 20)
+        seen.add(floorOf(p))
+      }
+    }
+  }
+  const [well] = wells,
+    lobby = { u: well.e - well.dir, v: well.door },
+    [front, street] = doors
+  go(front, 'front door')
+  assert.equal(floorOf(p), 'FLOOR 2')
+  const entry = well.path.findIndex((q) => q.level === 2)
+  go([lobby, ...well.path.slice(entry), lobby], 'stairs up')
+  assert.equal(floorOf(p), 'FLOOR 3')
+  go([...well.path.toReversed(), lobby], 'stairs down')
+  assert.equal(floorOf(p), 'BASEMENT')
+  go([...well.path.slice(0, well.path.findIndex((q) => q.level === 1) + 1), lobby], 'stairs to floor 1')
+  assert.equal(floorOf(p), 'FLOOR 1')
+  go(street.toReversed(), 'street door')
+  go([{ u: 0, v: -34 }], 'street')
+  assert.equal(p.visiting, false)
+  assert.equal(p.y, 0)
+  assert.deepEqual([...seen].filter(Boolean).sort(), levels.map((l) => l.name).sort())
 })

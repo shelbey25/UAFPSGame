@@ -1,7 +1,8 @@
 import * as T from './three.module.js'
 import { gadget, area } from './rules.js'
 import { rayWall } from './world.js'
-import { launch, flight } from './ballistics.js'
+import { launch, flight, atHand } from './ballistics.js'
+import { veil } from './materials.js'
 
 // Lines up a throw: a line from the hand along the path the gadget will take, bounces included, and a marker
 // where it lands or goes off, drawn to the size of its effect. The marker stays up while the gadget is in the air.
@@ -87,8 +88,7 @@ export class Arc {
         vertexShader,
         fragmentShader: `#define SHOWN ${hidden ? '.35' : '1.'}\n` + fragmentShader,
         uniforms,
-        transparent: true,
-        depthWrite: false,
+        ...veil,
         side: T.DoubleSide,
         depthFunc: hidden ? T.GreaterDepth : T.LessEqualDepth,
         polygonOffset: true,
@@ -204,13 +204,16 @@ export class Arc {
     this.line.visible = true
   }
   // `hold` is the gadget being lined up, thrown from `from` along the player's view. `items` are in the air.
-  update(t, eye, hold, from, items, walls) {
+  // `broken` flags the library glass that is gone.
+  update(t, eye, hold, from, items, walls, broken) {
     this.clock.value = t
     const throwing = hold >= 0 && from && launch(from, hold, walls)
     this.blocked = hold >= 0 && !!from && !throwing
     this.line.visible = false
     if (throwing) {
-      const path = flight(throwing, walls)
+      const gone = [...broken]
+      for (const pane of atHand(from, throwing, broken)) gone[pane] = 1
+      const path = flight(throwing, walls, gone)
       this.draw(path, hold, from.yaw, eye)
       this.place(this.marks[0], path.at(-1), hold, 1, eye)
     } else this.place(this.marks[0], null, 0, 0)

@@ -4,7 +4,7 @@ A two-player WebGL territory-control game for desktop browsers. Frat Guys take o
 
 ## Explore Tuscaloosa
 
-Choose **Walk the Quad** for a single-player golden hour walk on the full-scale map. Read the [controls and map notes](QUAD.md) or see in-game views of [Denny Chimes](previews/quad-chimes.jpg), [Gorgas Library](previews/quad-library.jpg) and the [sunset](previews/quad-light.jpg).
+Choose **Walk the Quad** for a single-player golden hour walk on the full-scale map. Read the [controls and map notes](QUAD.md) or see in-game views of [Denny Chimes](previews/quad-chimes.jpg), [Gorgas Library](previews/quad-library.jpg), [its rooms](previews/library-inside.jpg) and the [sunset](previews/quad-light.jpg).
 
 ## Start a game
 
@@ -99,6 +99,17 @@ The panel above your ammo shows who is in each seat and how much damage the cart
 
 Teammates never damage a cart their own side is using. An empty cart belongs to nobody, so either team can take it or destroy it. AI opponents fire at riders but do not use carts themselves.
 
+## Fight inside Gorgas Library
+
+[Gorgas Library](previews/library-inside.jpg) is open on every floor. The front steps lead to floor 2 and the street doors to floor 1. Four stairwells run from the basement to floor 3. The minimap shows the floor you are on. While you are inside, map orders within the building send teammates to your floor.
+
+- **Windows and glass doors** stop you at walking pace. Shoot them out, or sprint and jump to crash through. For a glass door or partition, sprinting is enough. Falling never hurts you, so a window on any floor is a way out.
+- **Lights** go out when they are shot, and the room gets darker. The basement is the dimmest floor and has no windows.
+- Rounds pass through glass at full strength. Thrown gadgets break it too, but lose some speed. The throwing line takes that into account.
+- Frags, mines, shockwaves, explosive rounds and exploding carts break the glass and lights around them.
+
+Broken glass and lights stay broken until the match ends.
+
 ## Ammo and refitting
 
 Everyone drops their loaded and reserve ammunition on death. Walk over a gold ammo case to collect its rounds. Each pickup goes to the corresponding reserve. Press **B** at any friendly terminal to refill your magazines and reserves. A successful terminal refill starts a personal 30-second cooldown across all checkpoints. Teammates use finite ammunition, collect compatible drops and visit checkpoints when low.
@@ -111,7 +122,7 @@ Press **L** at a friendly terminal to change your own equipment and select **App
 | ----------------------------- | --------------------------------------------------------------------------- |
 | W A S D, mouse                | Move and look. Click the game to capture the pointer.                       |
 | Left click / V                | Fire / hold to aim. Holding right-click also works.                          |
-| Shift, C or Ctrl, Space       | Sprint, crouch, jump                                                        |
+| Shift, C or Ctrl, Space       | Sprint, crouch, jump. A running jump breaks library windows.                |
 | 1 / 2 / 3                     | AR-28 rifle / SR-7 sniper / P-12 pistol                                     |
 | R                             | Reload. Reloading with rounds left is faster and retains a chambered round. |
 | Q / F                         | Hold to line up a throw, release to throw it. Right-click cancels.          |
@@ -143,7 +154,7 @@ Open **Settings** with the gear on the title screen or from the match menu. Chan
 
 Combat uses the same full-scale landscape as [Walk the Quad](QUAD.md). Both read the mapped roads, paths, building outlines and trees in `public/quad.json`. The game places five terminals and six four-seat [Joyrides](previews/quad-joyride.jpg) in that landscape. The two teams start within boarding distance of a parked cart. Pedestrians only appear in the walking tour.
 
-Press **M** to see the tactical map. The gold stair marks identify 136 buildings with fictional two-storey play spaces. Walk through the signed entrance and take the stairs to reach the upper gallery. The minimap zooms and follows your floor. Floor slabs block shots and separate pickups and equipment. Squad members can follow orders up and down the stairs. The landmark buildings retain the tour’s limited access.
+Press **M** to see the tactical map. The gold stair marks identify 136 buildings with fictional two-storey play spaces. Walk through the signed entrance and take the stairs to reach the upper gallery. The minimap zooms and follows your floor. Floor slabs block shots and separate pickups and equipment. Squad members can follow orders up and down the stairs. Of the landmark buildings, only [Gorgas Library](#fight-inside-gorgas-library) is open throughout. The others keep the tour’s limited access.
 
 The current map supersedes the compressed layout from the original KMZ and text offsets. The [geometry notes](map-tools/SOURCE.md) describe the projection and its limits. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
 
@@ -155,6 +166,7 @@ The current map supersedes the compressed layout from the original KMZ and text 
 - `public/ballistics.js` sets how recoil, aim, falling rounds and thrown gadgets behave. The server and the client share it, so the crosshair and the throwing line match what happens. `public/arc.js` draws the line and the ring.
 - `public/arena.js` and `public/world.js` provide shared collision geometry and movement. `public/landscape.js` builds the environment in both modes. The walking tour alone imports `crowd.js`. The simulation uses the precomputed static scenery in `props.json`.
 - `public/lofts.js` fits rooms to mapped shells and supplies the same oriented boxes to navigation, collision, the tactical map and `loft-art.js`. `public/cart.js` and `public/fleet.js` model and animate the Joyrides.
+- `public/gorgas.js` is the plan of Gorgas Library, with its walls, stairs, windows, lamps and furniture. The simulation, the maps and the renderer all read it. `gorgas-rooms.js` and `gorgas-shell.js` build the inside and the outside, `gorgas-finishes.js` holds the materials and `gorgas-glass.js` the panes and their pieces. `gorgas-light.js` works out how much light reaches each spot, and does so again when a lamp is shot out. `gorgas-art.js` ties these together. `stroll.js` gives the walking tour the same collision in there.
 - `public/materials.js` layers large-scale weathering over tiled PBR textures. A low directional light lines up with the HDR sky. A cached 4096 × 2048 shadow map handles fixed objects and a separate 2048 × 2048 map follows nearby moving objects.
 - `public/camera.js` traces 12, 26 or 40 samples per fog pixel through the sun shadows at half width and height. The final pass combines the scene, depth-aware camera blur, contact shadows, bloom, the weapon layer, a warm color grade and ACES tone mapping.
 - `public/characters.js` loads the four characters from `public/assets/characters` and moves them with a nine-joint skeleton. Each file holds separate arms for rifles, pistols and the steering wheel, and a lighter version of the whole person for distance and shadows. One shader colors every skin tone. `public/stage.js` draws the menu turntable and portraits.

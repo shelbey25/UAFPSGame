@@ -91,7 +91,7 @@ function network(data) {
   return { near, segments, lots }
 }
 
-export function paving(scene, mat, data) {
+export function paving(scene, mat, data, pit) {
   const { near, segments, lots } = network(data)
   const batches = new Map(),
     color = new T.Color(),
@@ -143,10 +143,41 @@ export function paving(scene, mat, data) {
     for (const p of [contour, ...holes].flat()) vertex(m, p.x, -0.017, p.y)
     for (const [a, b, c] of T.ShapeUtils.triangulateShape(contour, holes)) m.indices.push(i + a, i + c, i + b)
   }
-  const [xmin, zmin, xmax, zmax] = data.bounds
+  // Lawn in 24 m squares. The squares around a cellar become one piece with a hole, so its stairs stay open.
+  const [xmin, zmin, xmax, zmax] = data.bounds,
+    dug = [Infinity, Infinity, -Infinity, -Infinity]
+  for (let x = xmin - 96; x < xmax + 96; x += 24)
+    for (let z = zmin - 96; z < zmax + 96; z += 24) {
+      if (pit?.some(([a, b]) => a > x - 24 && a < x + 48 && b > z - 24 && b < z + 48)) {
+        dug[0] = Math.min(dug[0], x)
+        dug[1] = Math.min(dug[1], z)
+        dug[2] = Math.max(dug[2], x + 24)
+        dug[3] = Math.max(dug[3], z + 24)
+      }
+    }
   for (let x = xmin - 96; x < xmax + 96; x += 24)
     for (let z = zmin - 96; z < zmax + 96; z += 24)
-      strip({ x, z, u: 1, v: 0 }, 0, 24, 12, 24, -0.03, turf, 'grass')
+      if (x < dug[0] || x >= dug[2] || z < dug[1] || z >= dug[3])
+        strip({ x, z, u: 1, v: 0 }, 0, 24, 12, 24, -0.03, turf, 'grass')
+  if (pit) {
+    const [l, t, r, b] = dug,
+      ring = [
+        [l, t],
+        [r, t],
+        [r, b],
+        [l, b],
+      ].map(([x, z]) => new T.Vector2(x, z)),
+      hole = pit.map(([x, z]) => new T.Vector2(x, z)),
+      m = batch('grass', l, t),
+      i = m.pos.length / 3
+    color.set(turf)
+    for (const p of [...ring, ...hole]) vertex(m, p.x, -0.03, p.y)
+    for (const f of T.ShapeUtils.triangulateShape(ring, [hole])) {
+      const [a, b, c] = f.map((k) => [...ring, ...hole][k]),
+        up = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) < 0
+      m.indices.push(...(up ? f : [f[0], f[2], f[1]]).map((k) => i + k))
+    }
+  }
   for (const lot of lots) polygon(lot)
 
   const inRoad = (s) => s.road

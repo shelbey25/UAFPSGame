@@ -10,7 +10,7 @@ Widths are approximate, using mapped widths where available and estimates based 
 
 ## Matching static props in multiplayer
 
-The match simulation runs in Node or a Web Worker without a WebGL context. The checked-in `props.json` supplies the extra 908 landscape obstacles as metre coordinates and radii. Each runtime computes building, entrance, plaque and column collisions from the map. Trees, planters, street furniture and monuments follow the same seeded placement as the tour.
+The match simulation runs in Node or a Web Worker without a WebGL context. The checked-in `props.json` supplies the extra 907 landscape obstacles as metre coordinates and radii. Each runtime computes building, entrance, plaque and column collisions from the map. Trees, planters, street furniture and monuments follow the same seeded placement as the tour.
 
 After edits to landscaping, regenerate these records from a fresh walking scene. With the local game server running, use the following in the browser console on the title page. It prints the array for `public/props.json`. Reload after generation to release the temporary WebGL context.
 

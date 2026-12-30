@@ -131,7 +131,7 @@ export class Devices {
     this.live.clear()
     this.rings.forEach((m) => (m.visible = false))
   }
-  update(s, t, walls, age) {
+  update(s, t, walls, broken, age) {
     this.clock.value = t
     const wanted = new Set()
     for (const r of this.rings)
@@ -154,7 +154,7 @@ export class Devices {
       obj.position.set(d.x, d.y, d.z)
       if (k < 10 && !d.active) {
         // Carry a throwable along its path between snapshots.
-        d.path ??= flight(d, walls)
+        d.path ??= flight(d, walls, broken)
         const along = Math.min(age * 30, d.path.length - 1.001),
           i = Math.floor(along)
         obj.position.lerpVectors(d.path[i], d.path[i + 1], along - i)

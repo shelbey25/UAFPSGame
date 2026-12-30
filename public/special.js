@@ -4,6 +4,7 @@
 import * as T from './three.module.js'
 import { landmarkPlan } from './walking-plan.js'
 import { Batch } from './batch.js'
+import { Gorgas } from './gorgas-art.js'
 
 const pi = Math.PI,
   sides = [-1, 1]
@@ -21,8 +22,9 @@ const renderers = { chimes, library, mansion, house, smith, stadium }
 
 export function special(scene, mat, buildings) {
   const { ids, entries, placements } = landmarkPlan(buildings)
-  for (const frame of placements) buildLandmark(scene, mat, frame)
-  return { ids, entries }
+  const groups = placements.map((frame) => buildLandmark(scene, mat, frame))
+  // The library has rooms, lights and glass that change while people play.
+  return { ids, entries, gorgas: groups.find((g) => g.userData.library)?.userData.library }
 }
 
 export function buildLandmark(scene, mat, { kind, name, x, z, yaw, entry }) {
@@ -454,8 +456,9 @@ function arch(b, x, y, z, radius, width, color, depth = 0.24) {
   }
 }
 
+// The rooms, walls and windows come from the plan in gorgas.js. What is left here crowns and flanks them.
 function library(b, group, entry) {
-  lobby(b, entry, 27.8, -25.4, 20.6, limestone, 'plain', 3.72)
+  group.userData.library = new Gorgas(b, group)
   // Three mapped stair axes run from local Z 26.8 to the edges of the
   // fan-shaped plaza at Z 37.9–39.6. The central flight meets the axial path.
   steps(b, entry, 28)
@@ -465,62 +468,46 @@ function library(b, group, entry) {
     b.box(x, 3.52, 30.37, 2.91, 0.22, 7.81, chalk)
     b.box(x, 2.14, 34.21, 1.35, 0.83, 0.087, bronze, 'iron')
     for (let i = 0; i < 6; i++) b.box(x, 2.32 - 0.067 * i, 34.258, 0.9 - i * 0.061, 0.02, 0.013, sand)
-    for (const y of [4.82, 10.62])
-      windowGrid(b, s * 13.92, y, 18.57, 1.87, 3.39, 4, 8, limestone, (s * pi) / 2)
   }
-  // The setback main stack, brick galleries and two lower pitched wings.
-  b.box(0, 18.6, -8, 44.8, 7.1, 37.4, masonry, 'brick')
-  b.box(0, 10.4, -25.4, 44.8, 20.8, 2.6, masonry, 'brick')
+  // The setback main stack and two lower pitched wings.
+  b.box(0, 18.225, -7.05, 44.8, 7.85, 35.5, masonry, 'brick')
   crown(b, 0, 22.1, -8, 44.8, 37.4)
+  b.box(0, 22.66, -8, 43.6, 0.02, 36.2, 0x8b8478)
   for (const s of sides) {
     const x = s * 31.2
     const back = s === 1 ? -16 : -22
-    b.box(x, 7.55, (17.58 + back) / 2, 16.25, 15.1, 17.58 - back, masonry, 'brick')
-    b.box(s * 18.54, 7.55, -3.45, 9.28, 15.1, 37.9, masonry, 'brick')
-    b.box(x, 1.47, 17.65, 16.28, 2.94, 0.32, sand)
-    b.box(s * 18.53, 1.47, 15.56, 9.32, 2.94, 0.27, sand)
-    for (const y of [3.1, 14.2]) {
-      b.box(x, y, 17.69, 16.44, 0.49, 0.58, limestone)
-      b.box(s * 18.5, y, 15.61, 9.42, 0.49, 0.47, limestone)
-      b.box(s * 39.37, y, (17.55 + back) / 2, 0.44, 0.49, 17.7 - back, limestone)
+    b.box(x, 14.7, (17.58 + back) / 2, 16.25, 0.82, 17.58 - back, masonry, 'brick')
+    b.box(s * 18.49, 14.7, 15.32, 9.18, 0.82, 0.36, masonry, 'brick')
+    for (const y of [3.22, 14.2]) {
+      const h = y < 4 ? 0.42 : 0.49
+      b.box(x, y, 17.69, 16.44, h, 0.58, limestone)
+      b.box(s * 18.5, y, 15.61, 9.42, h, 0.47, limestone)
+      b.box(s * 39.37, y, (17.55 + back) / 2, 0.44, h, 17.7 - back, limestone)
     }
+    b.box(s * 18.5, 15.16, 15.36, 9.3, 0.14, 0.62, limestone)
     crown(b, x, 14.9, (17.58 + back) / 2, 16.25, 17.58 - back)
     gable(b, x, 15.42, 17.95, 16.55, 3.92, 1.1, 0x99614c)
     gable(b, x, 15.42, back + 0.46, 16.55, 3.92, 0.61, 0x99614c)
-    for (let i = -2; i <= 2; i++) {
-      for (const y of [5.66, 11.65]) windowGrid(b, x + i * 3.03, y, back - 0.04, 1.47, 3, 3, 6, limestone, pi)
-    }
     b.cyl(x, 17, 17.99, 1.45, 0.16, limestone, 'plain', 0, pi / 2)
     b.cyl(x, 17, 18.09, 1.18, 0.11, charcoal, 'plain', 0, pi / 2)
     for (const k of sides)
       b.box(x + k * 4.16, 17.25, (17.6 + back) / 2, 9.41, 0.31, 18 - back, slate, 'roof', 0, 0, -k * 0.431)
+    // Limestone bays frame the tall windows, with a carved panel between the floors.
     for (let i = -2; i <= 2; i++) {
       const u = x + 3.05 * i
-      b.box(u, 8.78, 17.62, 2.37, 10.57, 0.22, limestone)
-      b.box(u, 8.78, 17.755, 1.65, 1.77, 0.07, sand)
-      for (const y of [5.69, 11.65]) windowGrid(b, u, y, 17.79, 1.64, 3.53, 4, 8)
-      windowGrid(b, u, 1.53, 17.85, 1.33, 1.65, 3, 4)
+      for (const k of sides) b.box(u + k * 1.07, 8.76, 17.62, 0.25, 10.66, 0.2, limestone)
+      b.box(u, 8.67, 17.61, 1.9, 2.18, 0.16, limestone)
+      b.box(u, 8.67, 17.68, 1.55, 1.66, 0.07, sand)
+      b.box(u, 13.82, 17.61, 1.9, 0.54, 0.16, limestone)
+      b.box(u, 3.62, 17.61, 1.9, 0.38, 0.16, limestone)
     }
-    for (let i = 0; i < 3; i++) {
-      const u = s * (15.64 + i * 3.04)
-      windowGrid(b, u, 5.63, 15.52, 1.53, 3.12, 3, 7)
-      arch(b, u, 7.23, 15.6, 0.83, 0.19, limestone)
-      windowGrid(b, u, 11.57, 15.52, 1.54, 2.9, 3, 6)
-    }
-    for (let j = 0; j < 8; j++)
-      for (const y of [5.7, 11.6])
-        windowGrid(b, s * 39.36, y, back + 2 + 4.1 * j, 1.55, 3.2, 3, 6, limestone, (s * pi) / 2)
-  }
-  for (let i = -6; i <= 6; i++) {
-    for (const y of [5.3, 10.2, 15.1]) windowGrid(b, i * 3.24, y, -26.71, 1.7, 2.93, 3, 6, limestone, pi)
+    for (let i = 0; i < 3; i++) arch(b, s * (15.5 + i * 2.86), 7.4, 15.6, 0.89, 0.19, limestone)
   }
   // Eight fluted Ionic columns stand in front of the recessed stone wall.
   for (let j = -3.5; j <= 3.5; j++) column(b, 3.13 * j, 25.79, entry.rise, 10.81, 1.23)
   for (const s of sides) {
     b.box(s * 13.24, 9.02, 24.17, 1.37, 10.8, 5.2, limestone)
-    b.box(s * 12.93, 3.86, 25.07, 1.99, 0.68, 3.24, sand)
-    for (const x of [3.2, 6.4, 9.6]) windowGrid(b, s * x, 10.9, 21.63, 1.61, x === 9.6 ? 4.25 : 2.6, 4, 7)
-    windowGrid(b, s * 3.23, 5.69, 21.64, 1.97, 3.82, 4, 7, limestone)
+    b.box(s * 12.9, 3.86, 25.07, 1.93, 0.68, 3.24, sand)
     b.cyl(s * 6.25, 13.1, 24.13, 0.041, 2.8, charcoal)
     b.cyl(s * 6.25, 11.65, 24.13, 0.4, 0.7, bronze)
     b.cyl(s * 6.25, 11.59, 24.13, 0.415, 0.49, chalk, 'lamp')
@@ -539,14 +526,17 @@ function library(b, group, entry) {
         0,
         j * -0.16,
       )
+    b.box(s * 1.36, 5.2, 21.7, 0.3, 3.2, 0.22, limestone)
   }
-  for (let j = 6; j < 16; j++) b.box(0, 4.1 + 0.634 * j, 21.631, 27.2, 0.016, 0.025, sand)
+  b.box(0, 6.95, 21.74, 3.1, 0.34, 0.3, limestone)
   gable(b, 0, 7.69, 22.11, 3.25, 0.83, 0.56, sand)
+  b.box(0, 17.45, 16.16, 27.8, 6.3, 10.92, limestone)
   b.box(0, 17.52, 24.16, 28.07, 6.16, 5.46, limestone)
   crown(b, 0, 15.69, 24.29, 28.14, 5.46)
   crown(b, 0, 20.41, 24.12, 28.1, 5.48)
   for (let j = -48; j <= 48; j++) b.box(j * 0.29, 15.57, 27.09, 0.144, 0.19, 0.23, limestone)
   letters(group, 'AMELIA  GAYLE  GORGAS  LIBRARY', 0, 15.09, 26.918, 14.17, 0.59)
+  letters(group, 'AMELIA GAYLE GORGAS LIBRARY', 0, 3.8, -26.8, 10.4, 0.5, '#6d4c2c', pi)
 }
 
 // Six Ionic columns, five shuttered bays and a matched pair of iron-railed stairs.

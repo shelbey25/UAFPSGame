@@ -97,6 +97,21 @@ export function sound(kind, level = 1, pan = 0) {
     play(118, 0.7 * level, 0.36, 1.34, false, pan, 0.34)
     for (const hz of [412, 633, 1015]) play(hz, 0.075 * level, 0.52, 1.345, false, pan, 0.95)
     play(640, 0.3 * level, 0.2, 1.72, true, pan)
+  } else if (kind === 'glass') {
+    // The pane gives way with a crack, then the pieces ring out on the floor.
+    play(7600, 0.62 * level, 0.12, 0, true, pan)
+    play(2700, 0.4 * level, 0.34, 0.012, true, pan)
+    for (let i = 0; i < 13; i++) {
+      const wait = 0.02 + Math.random() ** 1.5 * 0.85
+      play(2300 + Math.random() * 4300, 0.052 * level, 0.07 + Math.random() * 0.2, wait, false, pan, 0.97)
+    }
+  } else if (kind === 'lamp') {
+    // A hollow pop, a few splinters and the wires spitting
+    play(5200, 0.55 * level, 0.07, 0, true, pan)
+    play(390, 0.3 * level, 0.1, 0, false, pan, 0.42)
+    for (let i = 0; i < 5; i++)
+      play(3100 + Math.random() * 3600, 0.035 * level, 0.12, 0.05 + Math.random() * 0.5, false, pan, 0.97)
+    for (const t of [0.07, 0.13, 0.17, 0.31]) play(6800, 0.13 * level, 0.03, t, true, pan)
   } else if (kind === 'flash') {
     play(5300, level, 0.52, 0, true)
     play(3480, 0.045 * level, 1.85)

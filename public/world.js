@@ -1,4 +1,4 @@
-import { minX, maxX, minZ, maxZ, nearby, outside, sealed, overlaps, indoors } from './arena.js'
+import { minX, maxX, minZ, maxZ, nearby, outside, sealed, overlaps, indoors, ground } from './arena.js'
 export {
   minX,
   maxX,
@@ -15,6 +15,13 @@ export {
   indoors,
   overlaps,
   rayWall,
+  library,
+  fragile,
+  pack,
+  unpack,
+  glazing,
+  pierce,
+  ground,
 } from './arena.js'
 import { rayWall } from './arena.js'
 export { rng } from './random.js'
@@ -99,12 +106,13 @@ export function free(x, z, r = 0.46, y = 0, extra = []) {
 }
 const bodyHeight = 1.98,
   stepHeight = 0.24
+export const SMASH = 5.5 // Metres per second needed to go through glass instead of stopping at it
 // Return the gap containing the player's feet. Sweep between its floor and
 // ceiling, so jumps and long falls can't tunnel through thin floor slabs.
 // Snapshots round to millimetres; tolerate that rounding on the treads.
-function clearance(x, z, r, y, extra, stepping = false) {
+function clearance(x, z, r, y, extra, stepping = false, dash = false) {
   if (outside(x, z, r)) return null
-  let floor = 0,
+  let floor = ground(x, z),
     ceiling = Infinity
   function include(b) {
     if (b.h <= y + 0.00051 || (stepping && b.type === 'tread' && b.h <= y + stepHeight))
@@ -115,16 +123,18 @@ function clearance(x, z, r, y, extra, stepping = false) {
     if (!overlaps(o, x, z, r)) continue
     include(o)
   }
-  for (const b of extra) if (overlaps(b, x, z, r)) include(b)
+  for (const b of extra) if (!(dash && b.type === 'glass') && overlaps(b, x, z, r)) include(b)
   if (Math.max(y, floor) + bodyHeight > ceiling + 1e-6) return null
   return { floor, ceiling }
 }
 export function groundAt(p) {
   return clearance(p.x, p.z, 0.46, p.y, [])?.floor ?? 0
 }
-export function move(p, dx, dz, r = 0.46, extra = []) {
+// Unbroken panes in `extra` stop a walker. A fast or airborne body dashes through them and leaves their ids in
+// `p.crash` for the caller to break.
+export function move(p, dx, dz, r = 0.46, extra = [], dash = !p.ground) {
   function axis(x, z) {
-    const space = clearance(x, z, r, p.y, extra, p.ground)
+    const space = clearance(x, z, r, p.y, extra, p.ground, dash)
     if (!space) return
     p.x = x
     p.z = z
@@ -132,6 +142,10 @@ export function move(p, dx, dz, r = 0.46, extra = []) {
   }
   if (dx) axis(p.x + dx, p.z)
   if (dz) axis(p.x, p.z + dz)
+  if (!dash) return
+  for (const o of extra)
+    if (o.type === 'glass' && p.y < o.h && p.y + bodyHeight > o.base && overlaps(o, p.x, p.z, r))
+      p.crash = [...(p.crash || []), o.id]
 }
 export function stepFoot(p, input, dt, extra = []) {
   let { f, s, yaw, run, aim, crouch } = input
@@ -146,7 +160,8 @@ export function stepFoot(p, input, dt, extra = []) {
     p.vy = 7.6
     p.ground = false
   }
-  const space = clearance(p.x, p.z, 0.46, p.y, extra)
+  const dash = !p.ground || (sprint && Math.hypot(p.vx || 0, p.vz || 0) > SMASH)
+  const space = clearance(p.x, p.z, 0.46, p.y, extra, false, dash)
   if (!space) return
   p.vy -= 19 * dt
   const maxY = space.ceiling - bodyHeight
@@ -161,7 +176,7 @@ export function stepFoot(p, input, dt, extra = []) {
   p.vz = (p.vz || 0) * (1 - damp) + vz * damp
   const x = p.x,
     z = p.z
-  move(p, p.vx * dt, p.vz * dt, 0.46, extra)
+  move(p, p.vx * dt, p.vz * dt, 0.46, extra, dash)
   if (Math.abs(p.x - x) < 0.0001) p.vx = 0
   if (Math.abs(p.z - z) < 0.0001) p.vz = 0
 }

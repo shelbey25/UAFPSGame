@@ -6,7 +6,7 @@ import { steady, recover, cone } from './ballistics.js'
 import { SQUAD, barrierBox, joyride, KNOCKBACK, MARKER, EXPLOSIVE } from './rules.js'
 import * as T from './three.module.js'
 import { buildCampus, Batch } from './campus.js'
-import { texture, assetTasks } from './materials.js'
+import { texture, assetTasks, veil } from './materials.js'
 import { Optics } from './camera.js'
 import { Particles } from './particles.js'
 import { Fleet } from './fleet.js'
@@ -15,6 +15,7 @@ import { Person, arms, rehearsal, stance } from './characters.js'
 import {
   kits,
   landmarks,
+  library,
   groundAt,
   distance,
   rayWall,
@@ -22,12 +23,16 @@ import {
   stepFoot,
   carHit,
   separateCars,
+  glazing,
+  unpack,
 } from './world.js'
 
 const vec = (...a) => new T.Vector3(...a)
 const mix = T.MathUtils.lerp
 const angle = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t
 const tracers = { [KNOCKBACK]: 0xa9bcff, [MARKER]: 0xff3b52, [EXPLOSIVE]: 0xff9436 }
+const daylight = new T.Color(0xffc17a),
+  lamplight = new T.Color(0xfff0dc)
 export class Renderer {
   constructor(canvas) {
     this.body = new BodyCam()
@@ -42,8 +47,9 @@ export class Renderer {
     this.optics = new Optics(this.r, this.arena)
     this.particles = new Particles(scene)
     this.vm = new T.Scene()
-    this.vm.add(new T.HemisphereLight(0xd1e0ff, 0xcca986, 1.25))
-    this.key = new T.DirectionalLight(0xffc17a, 4.6)
+    this.sky = new T.HemisphereLight(0xd1e0ff, 0xcca986, 1.25)
+    this.vm.add(this.sky)
+    this.key = new T.DirectionalLight(daylight, 4.6)
     this.vm.add(this.key)
     this.fill = new T.DirectionalLight(0xd5e6ff, 1.4)
     this.fill.position.set(-0.75, 0.8, 0.5)
@@ -61,7 +67,7 @@ export class Renderer {
     this.vm.add(this.flash)
     this.laser = new T.Line(
       new T.BufferGeometry().setFromPoints([vec(), vec()]),
-      new T.LineBasicMaterial({ color: 0xff2741, transparent: true, opacity: 0.57, depthWrite: false }),
+      new T.LineBasicMaterial({ color: 0xff2741, opacity: 0.57, ...veil }),
     )
     this.laser.frustumCulled = false
     scene.add(this.laser)
@@ -72,10 +78,7 @@ export class Renderer {
       g.fillStyle = a
       g.fillRect(0, 0, 64, 64)
     })
-    const disc = new T.Mesh(
-      new T.PlaneGeometry(1, 1),
-      new T.MeshBasicMaterial({ map: shadow, transparent: true, depthWrite: false }),
-    )
+    const disc = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: shadow, ...veil }))
     disc.rotation.x = -Math.PI / 2
     disc.position.y = 0.073
     this.hot = new T.MeshBasicMaterial({ color: new T.Color(4, 0.01, 4) })
@@ -102,13 +105,21 @@ export class Renderer {
       this.sleeves({ team: 0, style: 0, tone: 0 })
       for (const g of this.guns) g.root.visible = true
       this.arc.rehearse()
-      this.fleet.rehearse(() =>
-        this.optics.render(scene, this.camera, this.vm, this.vcam, {}, 0, 0, false, false, marks),
-      )
+      const draw = () =>
+        this.optics.render(scene, this.camera, this.vm, this.vcam, {}, 0, 0, false, false, marks)
+      this.fleet.rehearse(draw)
+      // Once more in front of the library, for its rooms, its glass and the pass that dims them.
+      this.camera.position.set(library.x, 9, library.z + 80)
+      this.camera.updateMatrixWorld()
+      draw()
       for (const g of this.guns) g.root.visible = false
       this.arc.reset()
       cast.clear()
     })
+    this.broken = unpack() // Library windows and lights that are gone in this match
+    this.mask = ''
+    this.early = new Map() // Glass you ran through that the server has yet to confirm, and how long to wait
+    this.room = [1, 1, 1]
     this.shells = []
     this.rays = []
     this.swing = 0
@@ -152,7 +163,7 @@ export class Renderer {
     for (let i = 0; i < 40; i++) {
       const ray = new T.Line(
         new T.BufferGeometry().setFromPoints([vec(), vec()]),
-        new T.LineBasicMaterial({ transparent: true, depthWrite: false }),
+        new T.LineBasicMaterial(veil),
       )
       const shell = brass.clone()
       for (const m of [ray, shell]) {
@@ -187,6 +198,9 @@ export class Renderer {
     if (fresh) {
       this.particles.reset()
       this.fleet.reset()
+      this.arena.gorgas.glass.clear()
+      this.early.clear()
+      this.mask = null
     }
     this.devices.reset()
     this.arc.reset()
@@ -215,6 +229,7 @@ export class Renderer {
         ray.life = 0.083
       }
       this.particles.emit(start, 'muzzle', this.t)
+      if (this.arena.gorgas.holds(start)) this.particles.muzzle(start)
       const along = end.clone().sub(start).normalize(),
         near = end.clone().addScaledVector(along, -0.12)
       if (f.burst) this.particles.pop(near, along, this.t)
@@ -231,7 +246,10 @@ export class Renderer {
         shell.vel = vec(1.16, 0.75 + Math.random() * 0.71, -0.79).applyQuaternion(this.camera.quaternion)
         shell.visible = true
         shell.life = 1.55
+        shell.floor = groundAt(unit) + 0.07
       }
+    } else if (f.type === 'shatter') {
+      if (!this.early.has(f.id)) this.shatter(f)
     } else if (f.type === 'boom') {
       this.fleet.boom(f, this.t)
       this.optics.blast(vec(f.x, 1.2, f.z), this.t)
@@ -239,6 +257,24 @@ export class Renderer {
       this.particles.emit(vec(f.x, f.y, f.z), 'blast', this.t)
     else if (['emp', 'wave', 'field'].includes(f.type)) this.devices.pulse(f)
     else if (f.type === 'damage') this.particles.emit(vec(f.x, f.y + 1.17, f.z), 'hit', this.t)
+  }
+  shatter(f) {
+    const wires = this.arena.gorgas.shatter(f, this.t)
+    if (wires) this.particles.zap(wires, this.t)
+  }
+  // Show the library as it is in this match. Glass you have just gone through stays out until the server has had
+  // time to agree.
+  breakage(mask = '') {
+    let stale = mask !== this.mask
+    for (const [id, until] of this.early) if (this.t > until) stale = this.early.delete(id)
+    if (!stale) return
+    this.mask = mask
+    this.broken = unpack(mask)
+    for (const id of this.early.keys()) {
+      if (this.broken[id]) this.early.delete(id)
+      this.broken[id] = 1
+    }
+    this.arena.gorgas.set(this.broken)
   }
   // Pixels from the middle of the screen to the edge of the cone the next round leaves in.
   spread(me, info, aim) {
@@ -279,15 +315,15 @@ export class Renderer {
         p.visible = p.life > 0
         p.vel.y -= 9.8 * dt
         p.position.addScaledVector(p.vel, dt)
-        if (p.position.y < 0.07) {
-          p.position.y = 0.07
+        if (p.position.y < p.floor) {
+          p.position.y = p.floor
           p.vel.y = Math.abs(p.vel.y) * 0.39
           p.vel.x *= 0.74
         }
         p.rotation.z += dt * 16
         p.rotation.y += dt * 12
       }
-    this.devices.update(s, this.t, walls, age)
+    this.devices.update(s, this.t, walls, this.broken, age)
   }
   // Watch the blast that took you out from outside, circling slowly on the side with the most room.
   watch(c) {
@@ -314,6 +350,8 @@ export class Renderer {
       driving = me.seat === 0
     const walls = s.items.filter((i) => i.kind === 12).map(barrierBox)
     const c = this.camera
+    let crash = false
+    this.breakage(s.broken)
     const scale =
       Math.min(devicePixelRatio, 1.5, Math.sqrt(4300000 / (innerWidth * innerHeight))) * settings.resolution
     const w = Math.round(innerWidth * scale),
@@ -417,7 +455,13 @@ export class Renderer {
       const pos = { ...me, ...info }
       if (!me.dead && s.time > 0)
         for (let left = Math.min(age, 0.09); left > 0; left -= 1 / 30)
-          stepFoot(pos, input, Math.min(1 / 30, left), walls)
+          stepFoot(pos, input, Math.min(1 / 30, left), [...walls, ...glazing(pos.x, pos.z, this.broken)])
+      for (const id of new Set(pos.crash)) {
+        crash = this.broken[id] = 1
+        this.early.set(id, time + 0.6)
+        this.shatter({ id, x: pos.x, y: pos.y + 1.1, z: pos.z, dx: pos.vx, dy: pos.vy, dz: pos.vz })
+      }
+      if (crash) this.arena.gorgas.set(this.broken)
       separateCars(
         pos,
         s.cars.filter((car) => !car.wreck),
@@ -447,6 +491,7 @@ export class Renderer {
     c.updateMatrixWorld()
     this.arena.dome.position.copy(c.position)
     this.arena.roomLights(c.position, this.optics.uniforms)
+    this.arena.gorgas.update(c.position, time, settings.reduce, this.particles.blast)
     this.arena.sunlight(c.position, time)
     this.arena.breeze(time, c.position, this.r.shadowMap.needsUpdate)
     const sun = this.arena.sun,
@@ -458,7 +503,7 @@ export class Renderer {
       Math.abs(v.y) < 1.3 &&
       rayWall(c.position.x, c.position.y, c.position.z, sun.x, sun.y, sun.z, 200) === 200
     this.optics.uniforms.flare.value.set(0.5 + 0.5 * v.x, 0.5 + 0.5 * v.y, flare ? 0.59 : 0)
-    this.key.position.copy(sun).applyQuaternion(c.quaternion.clone().invert())
+    this.shade(c, dt)
     this.vm.environmentRotation.y = this.scene.environmentRotation.y + yaw
     this.laser.visible = info.mod === 0 && !driving && !me.dead && !zoom && !info.reload && !(input.toss >= 0)
     if (this.laser.visible) {
@@ -475,7 +520,7 @@ export class Renderer {
     }
     this.effects(s, dt, thermal, settings.reduce, walls, age)
     const flying = s.items.filter((i) => i.path && !i.active && i.owner === team)
-    this.arc.update(time, c.position, input.toss ?? -1, from, flying, walls)
+    this.arc.update(time, c.position, input.toss ?? -1, from, flying, walls, this.broken)
     this.kick *= Math.exp(-dt * 17)
     this.flash.intensity *= Math.exp(-dt * 36)
     if (this.gun) this.gun.root.visible = false
@@ -520,5 +565,24 @@ export class Renderer {
       marks,
       thermal ? [] : s.items.filter((i) => i.active && i.kind === 0),
     )
+    return !!crash
+  }
+  // The weapon takes on the light around you. In the library that is dimmer and falls from the ceiling.
+  shade(c, dt) {
+    const { gorgas, sun } = this.arena,
+      { x, y, z } = c.position,
+      k = 1 - Math.exp(-dt * 7)
+    this.room = gorgas.exposure(x, y - 0.2, z).map((v, i) => mix(this.room[i], Math.max(0.1, v), k))
+    const [r, g, b] = this.room,
+      dim = (r + g + b) / 3
+    this.key.color.copy(daylight).lerp(lamplight, gorgas.inside)
+    this.key.position
+      .copy(sun)
+      .lerp(vec(0.2, 1, 0.1), 0.9 * gorgas.inside)
+      .applyQuaternion(c.quaternion.clone().invert())
+    this.key.intensity = 4.6 * dim
+    this.sky.intensity = 1.25 * dim
+    this.fill.intensity = 1.4 * dim
+    this.vm.environmentIntensity = 0.94 * dim
   }
 }

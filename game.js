@@ -43,8 +43,13 @@ import {
   cartSpace,
   cartsTouch,
   separateCars,
+  fragile,
+  pack,
+  glazing,
+  pierce,
+  ground,
 } from './public/world.js'
-import { waypoint, walkable, route, curb } from './navigation.js'
+import { waypoint, walkable, route, curb, storeyAt } from './navigation.js'
 const dt = 1 / 30,
   LEG = 15 // Metres of a round's falling path traced as one straight line.
 const blank = () => ({ f: 0, s: 0, run: false, aim: false, fire: false, yaw: 0, pitch: 0 })
@@ -53,6 +58,15 @@ const idle = { f: 0, s: 0 },
 const viewY = (p) => p.y + (p.car >= 0 ? joyride.eye : p.crouch ? 1.06 : 1.67)
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 const facing = (m) => ({ yaw: m.yaw % (2 * Math.PI), pitch: clamp(m.pitch, -1.45, 1.45) })
+// The first `range` metres of a round's path, leg by leg. `at` gives the point any distance along it.
+function* legs(at, range) {
+  for (let far = 0; far < range; far += LEG) {
+    const step = Math.min(LEG, range - far),
+      a = at(far),
+      b = at(far + step)
+    yield { far, step, ray: [a.x, a.y, a.z, b.x - a.x, b.y - a.y, b.z - a.z] }
+  }
+}
 export function spawnPoint(center, r = 0) {
   for (let i = 0; i < 80; i++) {
     const t = Math.random() * 6.28,
@@ -168,6 +182,8 @@ export class Game {
     this.walls = []
     this.items = []
     this.fx = []
+    this.broken = new Uint8Array(fragile.length) // Library windows and lights shot out in this match
+    this.mask = ''
     this.score = [0, 0]
     this.elapsed = -3
     this.ticks = 0
@@ -201,6 +217,42 @@ export class Game {
   trace(...ray) {
     return sweep(this.walls, ...ray)
   }
+  // Nothing solid between two points, unbroken windows included.
+  open(...ray) {
+    return this.trace(...ray, 1) === 1 && !pierce(...ray, 1, this.broken).length
+  }
+  // What someone can walk into besides the map itself: barriers and any glass within a stride.
+  obstacles(p) {
+    const glass = glazing(p.x, p.z, this.broken)
+    return glass.length ? [...this.walls, ...glass] : this.walls
+  }
+  smash(id, { x, y, z }, [dx, dy, dz]) {
+    if (this.broken[id]) return
+    this.broken[id] = 1
+    this.mask = pack(this.broken)
+    this.fx.push({ type: 'shatter', id, x, y, z, dx, dy, dz })
+  }
+  // A blast takes out the glass and lights around it, except behind walls.
+  rattle({ x, y, z }, reach) {
+    for (const o of fragile) {
+      if (this.broken[o.id]) continue
+      const d = [o.x - x, clamp(y, Math.min(o.base + 0.2, o.h), Math.max(o.h - 0.2, o.base)) - y, o.z - z],
+        len = Math.hypot(...d),
+        near = Math.max(0, 1 - 0.3 / len)
+      if (len > reach || this.trace(x, y, z, ...d.map((n) => n * near), 1) < 1) continue
+      this.smash(
+        o.id,
+        { x, y, z },
+        d.map((n) => (n / (len || 1)) * (12 - len)),
+      )
+    }
+  }
+  crash(p) {
+    if (!p.crash) return
+    for (const id of p.crash)
+      this.smash(id, { x: p.x, y: p.y + 1.1, z: p.z }, [p.vx + p.pushX, p.vy, p.vz + p.pushZ])
+    p.crash = null
+  }
   terminal(p) {
     if (p.dead || p.car >= 0 || p.y > 1.2) return
     return this.zones.find(
@@ -227,7 +279,7 @@ export class Game {
     return (
       Math.abs(dy) < 1.8 &&
       distance(p, box) <= radius &&
-      this.trace(p.x, p.y + 1, p.z, box.x - p.x, dy, box.z - p.z, 1) === 1
+      this.open(p.x, p.y + 1, p.z, box.x - p.x, dy, box.z - p.z)
     )
   }
   loot(p) {
@@ -294,6 +346,8 @@ export class Game {
           // The tactical map shows the upper plan of the commander's current building.
           const room = !p.dead && indoors(p.x, p.z)
           const upstairs = room?.plan?.stairs && p.y >= room.plan.stairs.top && indoors(aim.x, aim.z) === room
+          // In the library it shows whichever floor they are on.
+          if (!p.dead && storeyAt(p) >= 0) aim.y = p.y
           const goal = zones.find((z) => distance(aim, z) < REACH) || walkable(aim, upstairs ? p : aim)
           if (!m.queue || o.mode !== 'move') o.points = []
           o.mode = 'move'
@@ -360,7 +414,7 @@ export class Game {
       c.seats.includes(-1) &&
       [-1, p.team].includes(this.side(c)) &&
       distance(c, p) < reach &&
-      this.trace(p.x, 1 + p.y, p.z, c.x - p.x, -p.y, c.z - p.z, 1) === 1
+      this.open(p.x, 1 + p.y, p.z, c.x - p.x, -p.y, c.z - p.z)
     )
   }
   board(p, c) {
@@ -434,7 +488,7 @@ export class Game {
           const at = cartSpace(o, { x, z })
           return Math.abs(at.x) < CART.w + 0.46 && Math.abs(at.z) < CART.l + 0.46
         }) &&
-        this.trace(c.x, 1, c.z, x - c.x, 0, z - c.z, 1) === 1,
+        this.open(c.x, 1, c.z, x - c.x, 0, z - c.z),
     )
     if (spot) Object.assign(p, spot)
     c.seats[p.seat] = -1
@@ -524,6 +578,10 @@ export class Game {
         head = height > -0.19
       }
     }
+    // Glass and lights break along the way without slowing the round.
+    for (const { far, step, ray } of legs(at, hit))
+      for (const { id, t } of pierce(...ray, 1, this.broken))
+        this.smash(id, at(far + step * t), [dx * 9, dy * 9, dz * 9])
     // The frame soaks up whatever a rider is spared, so a cart under fire always wears down.
     const power = (b ? [14, 44, 20][p.weapon] : k.damage) * strength(k, hit),
       blast = p.mod === EXPLOSIVE && hit < k.range ? power * impact.blast : 0,
@@ -552,11 +610,7 @@ export class Game {
   }
   // Follow a round down its falling path to the first wall, shield bubble or enemy cart in the way.
   fly(p, k, at) {
-    for (let far = 0; far < k.range; far += LEG) {
-      const step = Math.min(LEG, k.range - far),
-        a = at(far),
-        b = at(far + step)
-      const ray = [a.x, a.y, a.z, b.x - a.x, b.y - a.y, b.z - a.z]
+    for (const { far, step, ray } of legs(at, k.range)) {
       const { t, car } = this.panels(p, ...ray, shieldHit(this.items, ...ray, this.trace(...ray, 1)))
       if (t < 1) return { hit: far + step * t, car }
     }
@@ -582,6 +636,7 @@ export class Game {
     c.wreck = joyride.wreck
     c.speed *= 0.4
     this.fx.push({ type: 'boom', car: c.id, by: by.id, x: c.x, y: 0.6, z: c.z })
+    this.rattle({ x: c.x, y: 1.1, z: c.z }, 11)
     for (const id of c.seats)
       if (id >= 0) {
         this.units[id].shield = 0
@@ -782,7 +837,7 @@ export class Game {
     p.nav -= dt
     const enemy = this.spot(p)
     p.capturing = !!seize && this.terminal(p) === zone && !enemy && !p.flash
-    if (p.nav <= 0) {
+    if (p.nav <= 0 || (p.mark?.turn && distance(p, p.mark) < 0.35)) {
       let end = zone ? walkable(zone) : goal
       if (!refill && !seize && (o.mode === 'follow' || o.mode === 'defend' || (zone && o.mode !== 'move'))) {
         const a = p.slot * 2.4,
@@ -820,13 +875,13 @@ export class Game {
     p.speed =
       (p.rooted || p.capturing ? 0 : p.flash > 0.4 ? 0.5 : p.slow ? 1.7 : [5.6, 4.82, 6.4][weapon]) *
       Math.min(len, 1)
-    const pace = (p.speed * dt) / (len || 1)
+    const pace = (p.speed * dt) / (len || 1),
+      near = this.obstacles(p)
     const x = p.x,
       z = p.z
-    move(p, dx * pace, dz * pace, 0.46, this.walls)
-    if (p.speed && distance(p, { x, z }) < 0.01 && this.walls.length)
-      move(p, -dz * pace, dx * pace, 0.46, this.walls)
-    if (p.y > 0 || p.vy) stepFoot(p, { ...blank(), yaw: p.yaw }, dt, this.walls)
+    move(p, dx * pace, dz * pace, 0.46, near)
+    if (p.speed && distance(p, { x, z }) < 0.01 && near.length) move(p, -dz * pace, dx * pace, 0.46, near)
+    if (p.y !== ground(p.x, p.z) || p.vy) stepFoot(p, { ...blank(), yaw: p.yaw }, dt, near)
   }
   roll(c) {
     if (c.wreck) {
@@ -937,7 +992,8 @@ export class Game {
         }
       }
       recover(p, dt)
-      knockback(p, this.walls)
+      knockback(p, this.obstacles(p))
+      this.crash(p)
       if (p.car >= 0) {
         if (p.bot || p.ai) this.passenger(p)
         else if (p.seat) {
@@ -953,12 +1009,13 @@ export class Game {
         p.pitch = i.pitch
         const x = p.x,
           z = p.z
-        stepFoot(p, i, dt, this.walls)
+        stepFoot(p, i, dt, this.obstacles(p))
         p.speed = Math.hypot(p.x - x, p.z - z) / dt
         if ((i.fire || p.trigger) && p.flash < 3) this.shoot(p)
         p.capturing = i.use && !i.fire && !p.trigger && !p.reload && p.flash < 0.4 && p.ground
         p.trigger = false
       }
+      this.crash(p)
     }
     for (const c of this.cars) this.roll(c)
     for (const p of this.units)
@@ -1002,7 +1059,7 @@ export class Game {
       items: this.items,
       drops: this.drops.map(({ id, x, y, z }) => ({ id, x, y, z })),
       terminal: this.terminal(me)?.id,
-
+      broken: this.mask,
       winner: this.winner,
       orders: this.orders[t],
       fx: this.fx,

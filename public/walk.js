@@ -2,6 +2,7 @@ import { volume, outdoorSound } from './audio.js'
 import { stopsFor } from './walking-plan.js'
 import { at } from './district.js'
 import { makeTour } from './tour.js'
+import { floorOf } from './stroll.js'
 
 const $ = (id) => document.getElementById(id)
 const small = matchMedia('(pointer: coarse)').matches
@@ -354,7 +355,9 @@ function frame(now) {
       (b) => b.name && x > b.l - 8 && x < b.r + 8 && z > b.t - 8 && z < b.b + 8,
     )[0]
     const viewpoint = stops.find(([, a, b]) => Math.hypot(x - a, z - b) < 6)
+    const floor = floorOf(tour.p)
     $('place').textContent =
+      (floor && 'Gorgas Library · ' + floor[0] + floor.slice(1).toLowerCase()) ||
       marker?.name ||
       viewpoint?.[0] ||
       near?.name ||

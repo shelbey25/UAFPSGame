@@ -5,6 +5,7 @@ import { landscape, entryLighting } from './landscape.js'
 import { createCrowd } from './crowd.js'
 import { BodyCam } from './bodycam.js'
 import { chimeClock } from './audio.js'
+import { floorOf, stroll } from './stroll.js'
 const tick = () => new Promise((done) => setTimeout(done, 10))
 const mix = (x, y, k) => x + (y - x) * k
 export async function makeTour(canvas, progress = () => {}) {
@@ -27,7 +28,7 @@ export async function makeTour(canvas, progress = () => {}) {
     await tick()
     result = stages.next()
   }
-  const { plan, paved, illuminate, breeze } = result.value
+  const { plan, paved, illuminate, breeze, gorgas } = result.value
   progress(0.62, 'Preparing campus life')
   await tick()
   const crowd = createCrowd(scene, data.paths, {
@@ -62,7 +63,7 @@ export async function makeTour(canvas, progress = () => {}) {
         }
       if (!found) return
     }
-    Object.assign(p, { x, z, y: plan.floor(x, z), yaw, pitch, vx: 0, vz: 0 })
+    Object.assign(p, { x, z, y: plan.floor(x, z), yaw, pitch, vx: 0, vz: 0, visiting: false })
     p.height = p.y + 1.65
     gait.reset()
     optics.reset()
@@ -79,7 +80,7 @@ export async function makeTour(canvas, progress = () => {}) {
     p.vz = mix(p.vz, (-cs * f + sn * s) * speed, accel)
     const ox = p.x,
       oz = p.z
-    plan.move(p, p.vx * dt, p.vz * dt)
+    stroll(plan, p, dt)
     const rate = Math.hypot(p.x - ox, p.z - oz) / Math.max(0.001, dt)
     const rig = gait.update(dt, {
       speed: rate,
@@ -104,6 +105,7 @@ export async function makeTour(canvas, progress = () => {}) {
     light.dome.position.copy(camera.position)
     light.sunlight(camera.position, time)
     illuminate(camera.position)
+    gorgas.update(camera.position, time)
     entryLighting(plan, camera.position, optics.uniforms)
     breeze(time, camera.position, renderer.shadowMap.needsUpdate)
     crowd.group.visible = settings.crowd
@@ -114,8 +116,8 @@ export async function makeTour(canvas, progress = () => {}) {
     optics.render(scene, camera, null, camera, settings, dt, time, false, false)
     bell(dt, p, p.yaw)
     if (rig.step) side *= -1
-    const entry = plan.entrance(p.x, p.z)
-    ambient?.(dt, !!entry, rig.step, paved(p.x, p.z) || !!entry, rate, side)
+    const inside = !!plan.entrance(p.x, p.z) || !!floorOf(p)
+    ambient?.(dt, inside, rig.step, paved(p.x, p.z) || inside, rate, side)
   }
   return { draw, place, p, plan, data, scene, camera, renderer, crowd }
 }

@@ -1,4 +1,5 @@
 import * as T from './three.module.js'
+import { airChunk, insideChunk, shared } from './gorgas-finishes.js'
 import { breakup, sun } from './materials.js'
 import { rng } from './world.js'
 
@@ -13,6 +14,8 @@ const vertexShader = `
   varying vec4 color;
   varying vec2 v;
   varying float seed,phase,kind;
+  ${airChunk}
+  ${insideChunk}
   void main(){
     float t=clock-origin.w;
     float age=t/max(.001,velocity.w);
@@ -29,7 +32,8 @@ const vertexShader = `
     }else{
       float drag=streak?1.6:2.8;
       world+=vel*(1.-exp(-drag*t))/drag;
-      if(streak)world.y=max(.042,world.y-5.*t*t);
+      // Sparks come to rest on the ground, except down in the library's cellar.
+      if(streak)world.y=max(origin.y<0.?-9.:.042,world.y-5.*t*t);
       if(vapor)world+=vec3(sin(t*2.+seed*7.)*.27,t*.84,.1*t)*t;
     }
     vec4 view=viewMatrix*vec4(world,1.);
@@ -47,6 +51,13 @@ const vertexShader = `
     view.xy+=offset;
     color=tint;
     color.a*=kind>2.5?smoothstep(0.,1.,velocity.w-t):1.-age;
+    if(vapor){
+      // In the library smoke only has the light of the room it hangs in. The puffs of a cloud all get the same,
+      // from the middle, or the darker ones would show up whoever stands in front of them.
+      bool cloud=kind>2.5;
+      vec3 p=inFrame(cloud?origin.xyz+vec3(0.,1.2,0.):world);
+      color.rgb*=mix(vec3(1.),min(vec3(1.),airLight(p)*.15)*(cloud?.36/color.g:1.),within(p));
+    }
     gl_Position=projectionMatrix*view;
     v=uv-.5;
   }
@@ -186,7 +197,12 @@ class Pool {
       transparent: true,
       depthWrite: false,
       premultipliedAlpha: !!blaze,
-      blending: additive ? T.AdditiveBlending : T.NormalBlending,
+      blending: additive ? T.AdditiveBlending : T.CustomBlending,
+      blendSrc: blaze ? T.OneFactor : T.SrcAlphaFactor,
+      // An alpha of two tells the camera that smoke has its light already, whatever is behind it.
+      blendSrcAlpha: T.ConstantAlphaFactor,
+      blendDstAlpha: T.OneMinusSrcAlphaFactor,
+      blendAlpha: 2,
     })
     const mesh = new T.Mesh(g, m)
     mesh.frustumCulled = false
@@ -211,6 +227,7 @@ class Pool {
 export class Particles {
   constructor(scene) {
     const uniforms = (this.uniforms = {
+      ...shared,
       clock: { value: 0 },
       noiseTex: { value: breakup },
       thermal: { value: 0 },
@@ -279,6 +296,43 @@ export class Particles {
       const life = 0.5 + random() * 0.4,
         size = 0.5 + random() * 0.4
       this.dust.put(p, t, fling(2.4), life, [0.17, 0.15, 0.13], 0.62, 2, size, 0, random())
+    }
+  }
+  // A shot under a roof lights up the room around it.
+  muzzle(p) {
+    if (this.blast.intensity < 13) this.flare(p, 13, 13, 24)
+  }
+  // Light that was shot out: a blue-white crackle, then sparks raining from the wires.
+  zap(p, t) {
+    const { random } = Math
+    if (this.blast.intensity < 9) this.flare(p, 9, 7, 16)
+    for (let i = 0; i < 18; i++) {
+      const v = new T.Vector3((random() - 0.5) * 4.4, random() * 1.6 - 1.1, (random() - 0.5) * 4.4),
+        blue = i % 3 === 0
+      this.spark(
+        p,
+        t,
+        v,
+        0.22 + random() * 0.55,
+        0.009,
+        0.04 + random() * 0.1,
+        blue ? [4, 6, 10] : [8, 5, 1.8],
+      )
+    }
+    for (let i = 0; i < 3; i++) {
+      const v = new T.Vector3(random() - 0.5, -random() * 0.4, random() - 0.5)
+      this.dust.put(
+        p,
+        t,
+        v,
+        0.6 + random() * 0.5,
+        [0.62, 0.62, 0.6],
+        0.3,
+        2,
+        0.4 + random() * 0.3,
+        0,
+        random(),
+      )
     }
   }
   // Knockback round: a ring of air punched out around the impact, carried along by the shove.

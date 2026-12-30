@@ -71,10 +71,11 @@ function standards(scene, mat, data) {
     }
   }
 }
-export function grounds(scene, mat, data, plan, paved) {
+// No trees grow where `open` says so, and no grass where `bare` does.
+export function grounds(scene, mat, data, plan, paved, { open, bare }) {
   const flag = standards(scene, mat, data)
   plan.block(data.landmarks.filter((l) => l.kind === 'flagpole').map(({ pt: [x, z] }) => ({ x, z, r: 0.28 })))
-  const grove = vegetation(scene, (x, z, pad) => paved(x, z, pad) || plan.building(x, z, 0.12))
+  const grove = vegetation(scene, (x, z, pad) => paved(x, z, pad) || plan.building(x, z, 0.12) || bare(x, z))
   const plots = new Map(),
     rand = rng(11987),
     trees = []
@@ -85,13 +86,16 @@ export function grounds(scene, mat, data, plan, paved) {
       return
     if (trees.some((a) => Math.hypot(a.x - x, a.z - z) < (known ? 2.7 : 12))) return
     if (x < -250 && z > 40 && z < 390 && plan.building(x, z, 9)) return
+    const age = 1.14 + rand() * 0.76,
+      felled = open(x, z)
+    // A tree left out still holds its place, so the rest of the campus stays as it is.
+    trees.push({ x, z, r: 0.42, felled })
+    if (felled) return
     const k = Math.floor(x / 78) * 256 + Math.floor(z / 78)
     if (!plots.has(k)) plots.set(k, new Batch())
-    const b = plots.get(k),
-      age = 1.14 + rand() * 0.76
+    const b = plots.get(k)
     grove.tree(b, x, z, age)
     b.cyl(x, 0.005, z, 1.86 * age, 0.026, 0x735239, 'bark')
-    trees.push({ x, z, r: 0.42 })
   }
   for (const [x, z] of data.trees) oak(x, z, true)
   // The southern half of the Quad is only partially tagged in the tree data.
@@ -139,7 +143,7 @@ export function grounds(scene, mat, data, plan, paved) {
       for (let i = -1; i <= 1; i++) plan.block([{ x: x + i * 1.4, z, r: 1.45 }])
     }
   for (const batch of [...plots.values(), b]) batch.build(scene, mat)
-  plan.block(trees)
+  plan.block(trees.filter((t) => !t.felled))
   const breeze = grove.build()
   return (t, eye, bake) => {
     flag(t)

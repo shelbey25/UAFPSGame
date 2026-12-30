@@ -19,6 +19,7 @@ import {
   distance,
   clamp,
   rayWall,
+  fragile,
 } from './world.js'
 const $ = (id) => document.getElementById(id)
 const hide = (id, v = true) => ($(id).hidden = v)
@@ -205,6 +206,7 @@ const ctrlRows = [
   ['V / RMB', 'Hold to aim'],
   ['Shift', 'Sprint'],
   ['Space', 'Jump / brake'],
+  ['Shift + Space', 'Crash through a library window'],
   ['Ctrl / C', 'Crouch'],
   ['1 2 3', 'Rifle / sniper / pistol'],
   ['R', 'Reload'],
@@ -460,7 +462,7 @@ function drawOrders() {
   if (!active) {
     html(
       'orders',
-      '<h3>Control terminals</h3><p>Hold E at a terminal for 8 seconds to secure a checkpoint. Each checkpoint earns one point per second. Reach 600 points, lead at seven minutes, or eliminate a team with no checkpoints.</p><p>Collect ammo with B or update your equipment with L at a friendly terminal. Gold steps mark stairs. Walk up to reach the second floor. During a match, click the map to direct teammates.</p>' +
+      '<h3>Control terminals</h3><p>Hold E at a terminal for 8 seconds to secure a checkpoint. Each checkpoint earns one point per second. Reach 600 points, lead at seven minutes, or eliminate a team with no checkpoints.</p><p>Collect ammo with B or update your equipment with L at a friendly terminal. Gold steps mark stairs. Walk up to reach the second floor. During a match, click the map to direct teammates.</p><p>Gorgas Library is open on every floor. Shoot out its lights and windows.</p>' +
         btn('close', 'Back to play', true),
     )
     return
@@ -905,6 +907,14 @@ function scores(s) {
     '</div>'
   )
 }
+// Library windows and lights breaking around you. A blast takes out many at once, so only the closest few are heard.
+function crashes(list, me) {
+  for (const f of list.sort((a, b) => distance(a, me) - distance(b, me)).slice(0, 4)) {
+    const d = distance(f, me),
+      side = ((f.x - me.x) * Math.cos(yaw) + (f.z - me.z) * Math.sin(yaw)) / (d || 1)
+    sound(fragile[f.id].type, 0.95 / (1 + d * 0.09), clamp(side, -1, 1))
+  }
+}
 function update(m) {
   const prev = state?.units[team],
     me = m.units[team],
@@ -964,6 +974,11 @@ function update(m) {
     }
     if (!watching()) deployScreen(m, team)
   } else hide('deployment')
+  // Glass you ran through yourself has been heard already.
+  crashes(
+    m.fx.filter((f) => f.type === 'shatter' && !renderer?.early.has(f.id)),
+    me,
+  )
   for (const f of m.fx) {
     if ((playing() || watching()) && !document.hidden) renderer?.event(f, m, team)
     if (f.type === 'full' && f.id === team) note('Ammo already full')
@@ -1062,7 +1077,7 @@ function update(m) {
   const near = m.cars
     .filter(
       (c) =>
-        me.y <= 1.2 &&
+        Math.abs(me.y) <= 1.2 &&
         !c.wreck &&
         distance(me, c) < 5 &&
         c.seats.includes(-1) &&
@@ -1255,7 +1270,7 @@ function frame(now) {
     me = state.units[team]
   i.toss = inHand()
   // A snapshot can arrive just after the frame's own timestamp.
-  renderer.draw(state, team, i, settings, dt, Math.max(0, now - lastState) * 0.001)
+  if (renderer.draw(state, team, i, settings, dt, Math.max(0, now - lastState) * 0.001)) sound('glass')
   // The crosshair opens to the edge of the cone the next round leaves in, with a small jump for every shot.
   const wide = renderer.spread(me, state.me, i.aim) + renderer.kick * 3
   gap += (wide - gap) * (1 - Math.exp(-dt * (wide > gap ? 40 : 15)))

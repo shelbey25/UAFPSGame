@@ -116,6 +116,7 @@ export const area = { ...fields, 0: 6.6, 1: 19, 2: 10, 3: 3.4, 8: 13, 9: 8 }
 export function barrierBox(s) {
   const w = s.axis ? 0.22 : 2.15,
     d = s.axis ? 2.15 : 0.22
-  const base = Math.max(0, (s.y ?? 0.1) - 0.1)
+  const floor = (s.y ?? 0.1) - 0.1,
+    base = Math.abs(floor) < 0.01 ? 0 : floor
   return { l: s.x - w, r: s.x + w, t: s.z - d, b: s.z + d, base, h: base + 2.5 }
 }

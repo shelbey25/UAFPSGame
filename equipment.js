@@ -1,6 +1,6 @@
-import { free, distance, overlaps, move, rayWall, cartFits, clamp } from './public/world.js'
+import { free, distance, overlaps, move, rayWall, cartFits, clamp, ground, SMASH } from './public/world.js'
 import { gadget, barrierBox, fields, area, impact, KNOCKBACK, MARKER } from './public/rules.js'
-import { launch, glide } from './public/ballistics.js'
+import { launch, glide, atHand } from './public/ballistics.js'
 const dt = 1 / 30
 // All slots and cooldowns are authoritative. A swap can't transfer a used device into a fresh slot.
 export function deploy(g, p, id) {
@@ -9,6 +9,7 @@ export function deploy(g, p, id) {
     return
   const s = slot < 2 ? launch(p, id, g.walls) : place(g, p, id)
   if (!s) return
+  for (const pane of atHand(p, s, g.broken)) g.smash(pane, s, [s.vx, s.vy, s.vz])
   if (slot === 2) g.items = g.items.filter((s) => s.kind < 10 || s.owner !== p.team)
   p.cool[slot] = p.timers[id] = gadget[id].cd
   p.cd = Math.max(p.cd, 0.35)
@@ -25,6 +26,7 @@ function place(g, p, id) {
     y = p.y + 0.1,
     z = p.z + dz * r
   if (!free(x, z, 0.14, y, g.walls) || g.trace(p.x, y, p.z, dx, 0, dz, r) < r) return null
+  if (atHand(p, { x, y, z }, g.broken).length) return null
   // Traps need a level surface on the current floor. Never place one
   // through a slab or leave a barrier floating across an open stairwell.
   const supported = (a, b) => Math.abs(rayWall(a, y, b, 0, -1, 0, 0.2) - 0.1) < 0.001
@@ -64,6 +66,7 @@ function detonate(g, s) {
     source = g.units[s.owner]
   s.active = true
   s.time = 0
+  if (k === 2 || k === 3 || k === 9) g.rattle({ x: s.x, y: s.y + 0.12, z: s.z }, k === 2 ? 8 : 6.5)
   event(g, s, k === 1 ? 'flash' : k === 2 ? 'wave' : k === 8 ? 'emp' : 'trap')
   for (const p of g.units) {
     if (p.dead || !visible(g, s, p)) continue
@@ -106,14 +109,14 @@ function land(g, s) {
   s.time = [11, 0, 0, 32, 10, 8, 9, 8, 0, 0][s.kind]
   if (!s.time) return detonate(g, s)
   if (s.kind !== 0 && s.kind !== 3) event(g, s, 'field')
-  s.y = Math.max(0.12, s.y)
+  s.y = Math.max(ground(s.x, s.z) + 0.12, s.y)
 }
 export function updateItems(g) {
   for (const s of g.items) {
     if (s.time <= 0) continue
     const k = s.kind
     if (k < 10 && !s.active) {
-      if (glide(s, g.walls)) land(g, s)
+      if (glide(s, g.walls, g.broken, (...hit) => g.smash(...hit))) land(g, s)
       continue
     }
     s.time -= dt
@@ -183,6 +186,7 @@ export function strike(p, u, dx, dz, power) {
 }
 // Explosive rounds go off where they land and catch opponents standing close by.
 export function burst(g, p, { x, y, z }, power, struck) {
+  g.rattle({ x, y, z }, 1.6)
   for (const u of g.units) {
     if (u === struck || u.dead || u.team === p.team) continue
     const ray = [x, y, z, u.x - x, clamp(y, u.y + 0.2, u.y + 1.6) - y, u.z - z],
@@ -194,7 +198,8 @@ export function burst(g, p, { x, y, z }, power, struck) {
 }
 export function knockback(p, walls) {
   if (Math.abs(p.pushX) + Math.abs(p.pushZ) < 0.04) return
-  for (let i = 0; i < 4; i++) move(p, p.pushX * dt * 0.25, p.pushZ * dt * 0.25, 0.46, walls)
+  const dash = !p.ground || Math.hypot(p.pushX, p.pushZ) > SMASH
+  for (let i = 0; i < 4; i++) move(p, p.pushX * dt * 0.25, p.pushZ * dt * 0.25, 0.46, walls, dash)
   p.pushX *= 0.89
   p.pushZ *= 0.89
 }

@@ -77,6 +77,14 @@ export function noiseMap() {
   return tile
 }
 export const breakup = noiseMap()
+// The frame's alpha tells the camera which surfaces have their light already. See-through things leave it alone.
+export const veil = {
+  transparent: true,
+  depthWrite: false,
+  blending: T.CustomBlending,
+  blendSrcAlpha: T.ZeroFactor,
+  blendDstAlpha: T.OneFactor,
+}
 function weather(m, k) {
   const brick = k === 'brick',
     road = k === 'asphalt',
@@ -157,7 +165,32 @@ export function campusMaterials() {
     for (let i = 1; i < 4; i++) g.fillRect(0, (h * i) / 4, w, 4)
     for (let i = 1; i < 3; i++) g.fillRect((w * i) / 3, 0, 4, h)
   })
+  // Smooth limestone in courses 62 cm high
+  const blocks = texture(1024, 1024, (g, w, h) => {
+    const random = rng(1909)
+    g.fillStyle = '#fff'
+    g.fillRect(0, 0, w, h)
+    for (let row = 0; row < 8; row++)
+      for (let i = -1; i < 4; i++) {
+        const x = i * 256 + (row % 2) * 128,
+          tone = 228 + ((row * 31 + ((i + 4) % 4) * 17) % 24)
+        g.fillStyle = `rgb(${tone},${tone - 3},${tone - 9})`
+        g.fillRect(x, row * 128, 256, 128)
+      }
+    for (let i = 0; i < 900; i++) {
+      g.fillStyle = random() < 0.5 ? 'rgba(120,104,80,.05)' : 'rgba(255,255,255,.08)'
+      g.fillRect(random() * w, random() * h, 2 + random() * 9, 8 + random() * 70)
+    }
+    for (let row = 0; row < 8; row++) {
+      g.fillStyle = 'rgba(96,82,62,.5)'
+      g.fillRect(0, row * 128, w, 2.5)
+      for (let i = 0; i < 5; i++) g.fillRect(i * 256 - (row % 2 ? 128 : 0), row * 128, 2.2, 128)
+    }
+  })
+  blocks.wrapS = blocks.wrapT = T.RepeatWrapping
+  blocks.anisotropy = 8
   const mat = {
+    ashlar: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, map: blocks }),
     plain: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.76, roughnessMap: breakup }),
     glass: new T.MeshPhysicalMaterial({
       vertexColors: true,

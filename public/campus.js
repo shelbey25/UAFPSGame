@@ -12,7 +12,7 @@ export function buildCampus(scene, renderer) {
   const stages = landscape(scene, mat, quad, districtPlan)
   let stage = stages.next()
   while (!stage.done) stage = stages.next()
-  const { illuminate, breeze, plan } = stage.value
+  const { illuminate, breeze, plan, gorgas } = stage.value
   const roomLights = (pos, uniforms) => {
     illuminate(pos)
     entryLighting(plan, pos, uniforms)
@@ -136,5 +136,5 @@ export function buildCampus(scene, renderer) {
     return { m, flag }
   })
   b.build(scene, mat, false)
-  return { ...lighting, flags, roomLights, breeze }
+  return { ...lighting, flags, roomLights, breeze, gorgas }
 }

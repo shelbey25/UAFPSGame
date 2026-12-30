@@ -4,11 +4,14 @@ import props from './props.json' with { type: 'json' }
 import { at, local, district } from './district.js'
 import { landmarkPlan } from './walking-plan.js'
 import { attachLofts } from './lofts.js'
+import { LIBRARY, cellar, lamps, levels, panes, parts, under } from './gorgas.js'
 export const quad = structuredClone(raw)
 export const [minX, minZ, maxX, maxZ] = quad.bounds.map((v, i) => v + (i < 2 ? -24 : 24))
 export const X = (maxX - minX) / 2,
   Z = (maxZ - minZ) / 2
 const marks = landmarkPlan(quad.buildings)
+// Gorgas Library is described room by room in its own frame. See gorgas.js.
+export const library = marks.placements.find((p) => p.id === LIBRARY)
 export const landmarks = Object.fromEntries(marks.placements.map(({ kind, x, z }) => [kind, { x, z }]))
 export const districtPlan = district(quad, marks.ids, marks.entries)
 export const buildings = quad.buildings
@@ -49,13 +52,17 @@ const stride = 12,
 const key = (i, j) => i * 4096 + j
 export const nearby = (x, z) => cells.get(key(Math.floor(x / stride), Math.floor(z / stride))) || empty
 const empty = []
-function solid({ x, z, w, d, yaw = 0, base = 0, h, type }) {
-  if (w <= 0 || d <= 0 || h <= base) return
+function box({ x, z, w, d, yaw = 0, base = 0, h, type }) {
   const cos = Math.cos(yaw),
     sin = Math.sin(yaw)
   const hw = (Math.abs(cos) * w + Math.abs(sin) * d) / 2,
     hd = (Math.abs(sin) * w + Math.abs(cos) * d) / 2
-  const o = { x, z, w, d, yaw, cos, sin, l: x - hw, r: x + hw, t: z - hd, b: z + hd, base, h, type, stamp: 0 }
+  return { x, z, w, d, yaw, cos, sin, l: x - hw, r: x + hw, t: z - hd, b: z + hd, base, h, type, stamp: 0 }
+}
+function solid(shape) {
+  const { w, d, base = 0, h } = shape
+  if (w <= 0 || d <= 0 || h <= base) return
+  const o = box(shape)
   for (let i = Math.floor((o.l - margin) / stride); i <= Math.floor((o.r + margin) / stride); i++) {
     for (let j = Math.floor((o.t - margin) / stride); j <= Math.floor((o.b + margin) / stride); j++) {
       const k = key(i, j)
@@ -105,9 +112,27 @@ function lobby(e) {
       put(e, 0, landing + (i + 0.5) * step, stairWidth, step, (rise * (n - i)) / n, 0, 'tread')
   }
 }
+// Someone jumping out of a library window can land on the Little Round House, so it gets a roof of low steps.
+const roundHouse = 264810458
+function roof({ x, z }, eaves) {
+  for (let i = 0; i < 6; i++) {
+    const reach = 3.5 - 0.58 * i
+    for (let k = 0; k < 4; k++)
+      solid({
+        x,
+        z,
+        w: 2 * reach,
+        d: 0.83 * reach,
+        yaw: (k * Math.PI) / 4,
+        base: eaves - 0.3,
+        h: eaves + 0.23 * i,
+        type: 'tread',
+      })
+  }
+}
 const heights = {
   440069743: 35.052,
-  130596789: 22,
+  [roundHouse]: 4.93,
   260951101: 15,
   260949490: 11,
   235762941: 21,
@@ -117,6 +142,8 @@ for (const b of buildings) {
   const e = b.entry
   const h = (b.h =
     heights[b.id] || Math.max(b.plan?.stairs ? 6.6 : 3.85, b.height || (b.levels || 3) * 4.22 + 0.71))
+  if (b.id === LIBRARY) continue
+  if (b.id === roundHouse) roof(b, h + 0.18)
   for (const edge of b.edges) {
     if (e?.wall === edge) {
       front(e, edge.length, h)
@@ -136,6 +163,91 @@ for (const b of buildings) {
   if (b.plan?.stairs) for (const part of b.plan.parts) solid(part)
   else lobby(e)
 }
+const treads = new Set(['step', 'tread', 'kick'])
+for (const { look, u0, u1, v0, v1, y0, y1 } of parts)
+  put(library, (u0 + u1) / 2, (v0 + v1) / 2, u1 - u0, v1 - v0, y1, y0, treads.has(look) ? 'tread' : 'wall')
+// Glass and light fittings can be shot out, so they are kept apart from the solids: every match breaks its own.
+export const fragile = [
+  ...panes.map(({ along, n, at: s, w, y0, y1 }) => ({
+    u: along === 'u' ? s : n,
+    v: along === 'u' ? n : s,
+    w: along === 'u' ? w : 0.06,
+    d: along === 'u' ? 0.06 : w,
+    base: y0,
+    h: y1,
+    type: 'glass',
+  })),
+  ...lamps.map(({ box: [u0, u1, v0, v1, y0, y1] }) => ({
+    u: (u0 + u1) / 2,
+    v: (v0 + v1) / 2,
+    w: u1 - u0,
+    d: v1 - v0,
+    base: y0,
+    h: y1,
+    type: 'lamp',
+  })),
+].map(({ u, v, ...shape }, id) => {
+  const [x, z] = at(library, u, v)
+  return { ...box({ ...shape, x, z, yaw: library.yaw }), id }
+})
+// Snapshots carry the broken pieces as one hex digit per four, without the trailing zeros.
+export function pack(broken) {
+  let mask = ''
+  for (let i = 0; i < broken.length; i += 4)
+    mask += (broken[i] | (broken[i + 1] << 1) | (broken[i + 2] << 2) | (broken[i + 3] << 3)).toString(16)
+  return mask.replace(/0+$/, '')
+}
+export function unpack(mask = '') {
+  return Uint8Array.from(fragile, (_, i) => (parseInt(mask[i >> 2] || '0', 16) >> (i & 3)) & 1)
+}
+const windows = fragile.filter((o) => o.type === 'glass')
+const bounds = (list) =>
+  list.reduce(
+    (a, o) => ({
+      l: Math.min(a.l, o.l),
+      r: Math.max(a.r, o.r),
+      t: Math.min(a.t, o.t),
+      b: Math.max(a.b, o.b),
+    }),
+    { l: Infinity, r: -Infinity, t: Infinity, b: -Infinity },
+  )
+const block = bounds(fragile),
+  pit = bounds(
+    cellar.map(([u0, u1, v0, v1]) => {
+      const [x, z] = at(library, (u0 + u1) / 2, (v0 + v1) / 2)
+      return box({ x, z, w: u1 - u0, d: v1 - v0, yaw: library.yaw })
+    }),
+  )
+// Height of the bare ground. Only the library's cellar is dug below zero.
+export function ground(x, z) {
+  if (x < pit.l || x > pit.r || z < pit.t || z > pit.b) return 0
+  return under(...local(library, x, z)) ? levels[0].y : 0
+}
+// Unbroken panes within a stride of someone. `broken` holds one flag per fragile piece.
+export function glazing(x, z, broken) {
+  if (x < block.l - 2 || x > block.r + 2 || z < block.t - 2 || z > block.b + 2) return empty
+  return windows.filter(
+    (o) => !broken[o.id] && x > o.l - 1.5 && x < o.r + 1.5 && z > o.t - 1.5 && z < o.b + 1.5,
+  )
+}
+// Every unbroken piece along a ray, nearest first.
+export function pierce(x, y, z, dx, dy, dz, max, broken, pad = 0) {
+  const [a, b] = [x + dx * max, z + dz * max]
+  if (
+    Math.max(x, a) < block.l ||
+    Math.min(x, a) > block.r ||
+    Math.max(z, b) < block.t ||
+    Math.min(z, b) > block.b
+  )
+    return empty
+  const found = []
+  for (const o of fragile) {
+    if (broken[o.id]) continue
+    const t = rayWall(x, y, z, dx, dy, dz, max, pad, [o])
+    if (t < max) found.push({ id: o.id, t })
+  }
+  return found.sort((p, q) => p.t - q.t)
+}
 // Deterministic fixture positions baked from the walking scene. No WebGL
 // dependency or crowd is initialized on the simulation worker.
 for (const { x, z, r } of districtPlan.blockers) solid({ x, z, w: 2 * r, d: 2 * r, h: r === 0.33 ? 8 : 1.23 })
@@ -149,7 +261,7 @@ export function outside(x, z, r) {
 }
 export function sealed(x, z, r) {
   const b = indoors(x, z)
-  if (!b) return false
+  if (!b || b.id === LIBRARY) return false
   const e = b.entry
   if (!e) return true
   const room = b.plan?.room
@@ -164,8 +276,16 @@ export function sealed(x, z, r) {
   )
 }
 let stamp = 0
+// Where a falling ray meets the ground. Over the cellar it carries on down to the cellar floor.
+function landing(x, y, z, dx, dy, dz, max) {
+  if (dy >= 0) return max
+  const t = y > 0 ? -y / dy : 0
+  if (t >= max) return max
+  const low = ground(x + dx * t, z + dz * t)
+  return low < 0 || y > 0 ? Math.max(0, Math.min(max, (low - y) / dy)) : 0
+}
 export function rayWall(x, y, z, dx, dy, dz, max, pad = 0, boxes) {
-  let hit = dy < 0 ? Math.min(max, -y / dy) : max
+  let hit = boxes ? max : landing(x, y, z, dx, dy, dz, max)
   const id = ++stamp
   const flat = Math.max(Math.abs(dx), Math.abs(dz))
   const dt = flat ? Math.max(1, 2 * (margin - pad)) / flat : Infinity
