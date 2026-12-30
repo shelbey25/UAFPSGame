@@ -1,4 +1,4 @@
-import { free, distance, rayWall, overlaps, move } from './public/world.js'
+import { free, distance, overlaps, move, rayWall, cartFits } from './public/world.js'
 import { gadget, barrierBox, fields } from './public/rules.js'
 const dt = 1 / 30
 // All slots and cooldowns are authoritative. A swap can't transfer a used device into a fresh slot.
@@ -31,13 +31,14 @@ export function deploy(g, p, id) {
   if (id === 12) {
     const box = barrierBox({ x, y, z, axis })
     if (
-      [...g.units, ...g.cars, ...g.zones].some(
+      [...g.units, ...g.zones].some(
         (q) =>
           !q.dead &&
           (q.y || 0) < box.h &&
           (q.y || 0) + 2.2 > box.base &&
-          overlaps(box, q.x, q.z, q.driver != null ? 2.25 : q.owner != null ? 3.3 : 0.52),
-      )
+          overlaps(box, q.x, q.z, q.owner != null ? 3.3 : 0.52),
+      ) ||
+      (box.base < 2.2 && g.cars.some((c) => !cartFits(c.x, c.z, c.yaw, [box])))
     )
       return
     for (let i = -2.1; i <= 2.1; i += 0.35) {
@@ -90,8 +91,8 @@ function detonate(g, s) {
     }
     if (k === 2 && d < 10 && p.car < 0) {
       const force = 31 * (1 - d / 10)
-      p.pushX = ((p.x - s.x) * force) / d
-      p.pushZ = ((p.z - s.z) * force) / d
+      p.pushX = ((p.x - s.x) * force) / (d || 1)
+      p.pushZ = ((p.z - s.z) * force) / (d || 1)
       p.vy = Math.max(p.vy, force * 0.29)
       p.ground = false
     }
@@ -100,6 +101,12 @@ function detonate(g, s) {
     if ((k === 3 || k === 9) && d < 8)
       g.damage(p, Math.ceil((k === 3 ? 72 : 92) * (1 - d / 9)), source, gadget[k].name)
   }
+  if (k === 3 || k === 9)
+    for (const c of g.cars) {
+      const d = Math.hypot(c.x - s.x, s.y - 0.6, c.z - s.z)
+      if (d < 8 && visible(g, s, { x: c.x, y: 0, z: c.z }))
+        g.dent(c, (k === 3 ? 230 : 270) * (1 - d / 9), source)
+    }
   if (k === 8)
     for (const other of g.items)
       if (
@@ -185,8 +192,7 @@ export function updateItems(g) {
   // Check the whole column through walls and floors, including on the tick a scan lands or an alarm trips.
   for (const s of g.items) {
     if (!s.active || (s.kind !== 5 && s.kind !== 14)) continue
-    for (const p of g.units)
-      if (!p.dead && p.team !== s.owner && distance(p, s) <= fields[s.kind]) p.reveal = 3
+    for (const p of g.units) if (!p.dead && p.team !== s.owner && distance(p, s) <= fields[s.kind]) p.reveal = 3
   }
   g.walls = g.items.filter((s) => s.kind === 12).map(barrierBox)
 }

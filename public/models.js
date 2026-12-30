@@ -1,6 +1,6 @@
 import * as T from './three.module.js'
 import { Batch } from './campus.js'
-import { texture, scanned, breakup } from './materials.js'
+import { texture } from './materials.js'
 import { rng } from './world.js'
 const dark = 0x202427,
   grey = 0x3a4045,
@@ -72,16 +72,6 @@ const metal = {
     metalness: 0.82,
     envMapIntensity: 1.75,
   }),
-  window: new T.MeshPhysicalMaterial({
-    ...base,
-    roughness: 0.115,
-    clearcoat: 1,
-    metalness: 0.76,
-    envMapIntensity: 1.3,
-  }),
-  tire: new T.MeshStandardMaterial({ ...base, roughness: 0.89, map: breakup }),
-  plate: scanned('metal_plate', 0.85),
-  lamp: new T.MeshStandardMaterial({ ...base, emissive: 0xffcd88, emissiveIntensity: 2.3 }),
   tail: new T.MeshStandardMaterial({ ...base, emissive: 0xff1b06, emissiveIntensity: 1.6 }),
 }
 metal.plain.onBeforeCompile = (shader) => {
@@ -97,101 +87,6 @@ metal.plain.onBeforeCompile = (shader) => {
   )
 }
 const PI = Math.PI
-const tireShape = [
-  [0, -0.18],
-  [0.38, -0.18],
-  [0.462, -0.159],
-  [0.493, -0.12],
-  [0.5, -0.084],
-  [0.5, 0.084],
-  [0.493, 0.12],
-  [0.462, 0.159],
-  [0.38, 0.18],
-  [0, 0.18],
-]
-export function rover() {
-  const root = new T.Group(),
-    b = new Batch(true),
-    trim = new Batch()
-  const body = 0x59605b
-  b.box(0, 0.58, 0, 1.82, 0.45, 3.97, dark)
-  b.box(0, 0.94, 0.09, 2.03, 0.65, 3.97, body, 'armor')
-  b.box(0, 1.18, -1.42, 2.04, 0.2, 1.39, body, 'armor', 0, -0.068)
-  b.box(0, 1.3, -1.32, 1.49, 0.064, 1.02, 0x4b504a, 'armor', 0, -0.068)
-  b.box(0, 1.6, 0.51, 1.86, 0.795, 2.17, 0x212c35, 'window')
-  b.box(0, 1.589, -0.73, 1.86, 0.81, 0.095, 0x2a3843, 'window', 0, 0.41)
-  b.box(0, 2, 0.51, 2, 0.113, 2.36, body, 'armor')
-  b.box(0, 1, -1.976, 1.34, 0.408, 0.15, rubber)
-  for (let i = -4; i <= 4; i++) b.box(i * 0.148, 1, -2.058, 0.052, 0.365, 0.041, steel)
-  for (const i of [-1, 1]) {
-    for (const z of [-1, 1]) {
-      b.box(i, 1.01, z * 1.3, 0.49, 0.231, 1.48, 0x313636, 'armor')
-      for (const side of [-1, 1])
-        b.box(i, 0.845, z * 1.3 + side * 0.63, 0.471, 0.149, 0.41, 0x313636, 'armor', 0, side * 0.98)
-      b.box(
-        i * 0.832,
-        1.049,
-        z * 2,
-        0.325,
-        0.177,
-        0.153,
-        z < 0 ? 0xffebc1 : 0xb72318,
-        z < 0 ? 'lamp' : 'tail',
-      )
-      trim.box(i * 0.83, 1.08, z * 2.082, 0.35, 0.027, 0.018, 0x293138)
-    }
-    for (const z of [-0.731, 0.42, 1.51])
-      b.box(i * 0.94, 1.59, z, 0.118, 0.853, 0.134, body, 'armor', 0, z < 0 ? 0.41 : 0)
-    b.box(i * 1.048, 1.58, -0.637, 0.31, 0.185, 0.165, dark)
-    b.box(i * 1.09, 1.58, -0.549, 0.18, 0.12, 0.025, 0x718996, 'window')
-    b.box(i * 1.066, 0.57, 0.048, 0.256, 0.088, 1.5, 0xbec4c2, 'plate')
-    b.box(i * 1.013, 0.947, 0.121, 0.026, 0.037, 1.48, 0xe6c985)
-    b.box(i * 0.82, 2.136, 0.51, 0.065, 0.086, 2.245, dark)
-    for (let j = 0; j < 2; j++) {
-      b.box(i * 1.022, 1.157, 0.202 - j * 0.856, 0.056, 0.053, 0.236, dark)
-      trim.box(i * 1.023, 0.938, 0.35 - j * 0.78, 0.013, 0.59, 0.021, rubber)
-    }
-    b.box(i * 0.91, 1.48, 1.881, 0.2, 0.376, 0.21, rubber)
-    b.box(i * 0.91, 1.48, 2.001, 0.157, 0.294, 0.064, 0xdf3318, 'tail')
-    b.box(0, 0.604, i * 2, 2.24, 0.226, 0.273, dark)
-  }
-  for (let j = 0; j < 7; j++) b.box(0, 2.094, -0.46 + j * 0.308, 1.77, 0.068, 0.066, dark)
-  b.box(0, 1.413, 1.818, 1.51, 0.798, 0.23, body, 'armor')
-  b.box(0, 1.54, 1.964, 1.28, 0.53, 0.112, 0x222b32, 'window')
-  b.box(0.632, 1.042, 2.014, 0.36, 0.154, 0.022, 0xffe9bb)
-  trim.box(0.67, 2.324, 1.377, 0.021, 1.42, 0.021, dark)
-  b.build(root, metal, false)
-  trim.build(root, metal, false)
-  const wheels = [],
-    t = new Batch()
-  t.profile(0, 0, 0, tireShape, 1, 1, 1, 0x2a2827, 'tire', 0, 0, PI / 2, 36)
-  for (let i = 0; i < 32; i++) {
-    const a = (i * PI) / 16
-    t.box(0, Math.sin(a) * 0.501, Math.cos(a) * 0.501, 0.334, 0.081, 0.048, 0x252526, 'tire', 0, -a)
-  }
-  for (const side of [-1, 1]) {
-    t.cyl(0.19 * side, 0, 0, 0.683, 0.052, steel, 'plain', 0, 0, PI / 2)
-    t.cyl(0.22 * side, 0, 0, 0.589, 0.032, rubber, 'plain', 0, 0, PI / 2)
-    t.cyl(0.244 * side, 0, 0, 0.218, 0.048, steel, 'plain', 0, 0, PI / 2)
-    for (let i = 0; i < 8; i++) {
-      const a = (i * PI) / 4
-      t.box(0.242 * side, Math.sin(a) * 0.207, Math.cos(a) * 0.207, 0.044, 0.074, 0.203, grey, 'plain', 0, -a)
-    }
-  }
-  const wheel = t.build(null, metal, false)
-  for (const side of [-1, 1])
-    for (const z of [-1, 1]) {
-      const w = wheel.clone()
-      w.position.set(side * 1.035, 0.517, z * 1.296)
-      root.add(w)
-      wheels.push(w)
-    }
-  const spare = wheel.clone()
-  spare.rotation.y = PI / 2
-  spare.position.set(-0.182, 1.28, 2.129)
-  root.add(spare)
-  return { root, wheels }
-}
 const torso = [
   [0, 0],
   [0.166, 0.0],

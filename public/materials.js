@@ -1,6 +1,6 @@
 import * as T from './three.module.js'
 import { HDRLoader } from './HDRLoader.js'
-import { rng } from './world.js'
+import { rng } from './random.js'
 
 const base = '/assets/surfaces/'
 const loader = new T.TextureLoader()

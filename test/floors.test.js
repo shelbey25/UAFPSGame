@@ -1,82 +1,80 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game } from '../game.js'
-import { buildings, landmarks, stepFoot, rayWall, free, X, Z } from '../public/world.js'
+import {
+  buildings,
+  landmarks,
+  stepFoot,
+  rayWall,
+  free,
+  quad,
+  cartFits,
+  carPads,
+  spawns,
+  zones,
+  distance,
+} from '../public/world.js'
+import { at, local } from '../public/district.js'
+import raw from '../public/quad.json' with { type: 'json' }
+import { landmarkPlan } from '../public/walking-plan.js'
 
-const library = buildings.find((b) => b.name === 'Gorgas Library')
-const {
-  x,
-  z,
-  plan: { stairs },
-} = library
+const rooms = buildings.filter((b) => b.plan?.stairs)
+const sample = rooms.find((b) => b.name === 'Martha Parham Hall')
+const { stairs } = sample.plan
+const [x, z] = at(sample.entry, 0, -4)
 const still = { f: 0, s: 0, yaw: 0, pitch: 0 }
-
-test('the six tour sites preserve the layout offsets from Chimes at one horizontal scale', () => {
-  for (const [name, east, north] of [
-    ['Denny Chimes', 0, 0],
-    ['Gorgas Library', 25.2, 206.3],
-    ['Gorgas House Museum', -126.8, 300.6],
-    ['Smith Hall', 225.6, 219.6],
-    ['Coleman Coliseum', 617.2, -791.9],
-    ['Bryant-Denny Stadium', -369.2, -174.1],
-  ]) {
-    const sites = buildings.filter((b) => b.name === name)
-    assert.equal(sites.length, 1, name)
-    const [site] = sites
-    assert(Math.abs((site.x - landmarks.chimes.x) * 5 - east) < 0.1, name)
-    assert(Math.abs((landmarks.chimes.z - site.z) * 5 - north) < 0.1, name)
-    assert(Math.abs(site.x) + site.w / 2 < X && Math.abs(site.z) + site.d / 2 < Z)
+test('combat and tour share every non-roof footprint, path, road and landmark in metres', () => {
+  assert.deepEqual(quad.roads, raw.roads)
+  assert.deepEqual(quad.paths, raw.paths)
+  const outlines = (list) => list.filter((b) => b.kind !== 'roof').map((b) => [b.id, b.pts, b.holes])
+  assert.deepEqual(outlines(buildings), outlines(raw.buildings))
+  for (const { kind, x, z } of landmarkPlan(raw.buildings).placements) {
+    assert.deepEqual(landmarks[kind], { x, z })
   }
-  for (const a of buildings)
-    for (const b of buildings)
-      if (a !== b) assert(a.l >= b.r || b.l >= a.r || a.t >= b.b || b.t >= a.b, a.name + ' / ' + b.name)
+  for (const [x, z, yaw] of carPads) assert.ok(cartFits(x, z, yaw))
+  for (const [i, p] of spawns.entries()) {
+    assert.ok(free(p.x, p.z))
+    assert.ok(distance(p, { x: carPads[i][0], z: carPads[i][1] }) < 5)
+  }
+  for (const p of zones)
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI) / 8
+      assert.ok(free(p.x + 2 * Math.cos(a), p.z + 2 * Math.sin(a)), p.name)
+    }
 })
-
-test('every stair is accessible from the lobby on foot and works in both directions', () => {
-  const rooms = buildings.filter((o) => o.plan.stairs)
-  assert(rooms.length >= 35)
-  for (const room of rooms)
+test('each stair can be walked and sprinted in both directions at 30 Hz', () => {
+  assert.equal(rooms.length, 136)
+  for (const b of rooms)
     for (const run of [false, true]) {
-      const flight = room.plan.stairs
-      const p = { x: room.x, z: room.z + 4.35, y: 0, vy: 0, ground: true }
-      for (let i = 0; i < 23; i++) stepFoot(p, { ...still, s: 1 }, 1 / 30)
-      for (let rest = 0; rest < 12; rest++) stepFoot(p, still, 1 / 30)
-      assert(Math.abs(p.x - flight.x) < 0.2, room.name)
-      for (const up of [true, false]) {
-        for (let i = 0; i < (run ? 34 : 57); i++) {
+      const s = b.plan.stairs,
+        id = b.name || String(b.id)
+      const [x, z] = at(s, 0, s.d / 2 + 1)
+      const p = { x, z, y: 0, vy: 0, ground: true }
+      for (const dir of [1, -1]) {
+        for (let i = 0; i < 110; i++) {
           const y = p.y
-          stepFoot(p, { ...still, f: 1, yaw: up ? 0 : Math.PI, run }, 1 / 30)
-          assert(p.ground && Math.abs(p.y - y) < 0.25, room.name)
-          assert(up ? p.y >= y : p.y <= y)
+          stepFoot(p, { ...still, f: 1, run, yaw: -s.yaw + (dir < 0 ? Math.PI : 0) }, 1 / 30)
+          assert(p.ground && Math.abs(y - p.y) < 0.25, id)
+          assert((p.y - y) * dir >= -0.0001, id)
+          if (-dir * local(s, p.x, p.z)[1] > s.d / 2 + 0.63) break
         }
-        for (let rest = 0; rest < 12; rest++) stepFoot(p, still, 1 / 30)
-        assert.equal(p.y, up ? flight.top : 0, room.name)
-        if (up) {
-          // Walk away from the landing onto the slab, jump, and return to the stairs.
-          for (let i = 0; i < 23; i++) stepFoot(p, { ...still, s: -1 }, 1 / 30)
-          for (let rest = 0; rest < 12; rest++) stepFoot(p, still, 1 / 30)
-          assert(Math.abs(p.x - room.x) < 0.2, room.name)
-          for (let i = 0; i < 30; i++) {
-            stepFoot(p, { ...still, jump: i === 0 }, 1 / 30)
-            assert(p.y >= flight.top && p.y + 1.98 <= flight.roof + 1e-6)
-          }
-          assert.equal(p.y, flight.top)
-          for (let i = 0; i < 23; i++) stepFoot(p, { ...still, s: 1 }, 1 / 30)
-          for (let rest = 0; rest < 12; rest++) stepFoot(p, still, 1 / 30)
-        }
+        for (let i = 0; i < 12; i++) stepFoot(p, still, 1 / 30)
+        assert.equal(p.y, dir === 1 ? s.top : 0, id)
       }
     }
 })
-
-test('the slab blocks bullets and high jumps while open windows allow shots', () => {
+test('the upper slab blocks shots, stops high jumps and supports both floors', () => {
   const p = { x, z, y: 0, vy: 100, ground: false }
   stepFoot(p, still, 1 / 30)
-  assert.equal(p.y, library.plan.ceiling - 1.98)
-  assert.equal(rayWall(x, 1, z, 0, 1, 0, 10), library.plan.ceiling - 1)
+  assert.equal(p.y, sample.plan.ceiling - 1.98)
+  assert.equal(rayWall(x, 1, z, 0, 1, 0, 10), sample.plan.ceiling - 1)
   assert.equal(rayWall(x, stairs.top + 1, z, 0, -1, 0, 10), 1)
-  const windowX = x - 1.75
-  assert.equal(rayWall(windowX, stairs.top + 1.6, library.t + 2, 0, 0, -1, 4), 4)
-  assert(rayWall(windowX, stairs.top + 0.6, library.t + 2, 0, 0, -1, 4) < 2)
+  Object.assign(p, { y: stairs.top, vy: 0, ground: true })
+  for (let i = 0; i < 32; i++) {
+    stepFoot(p, { ...still, jump: i === 0 }, 1 / 30)
+    assert(p.y >= stairs.top && p.y + 1.98 <= stairs.roof + 1e-6)
+  }
+  assert.equal(p.y, stairs.top)
 })
 
 test('ammo dropped upstairs cannot be collected or merged from below', () => {
@@ -106,8 +104,9 @@ test('placed barriers, alarms and thrown pulse scans use the actual floor', () =
     g.load(0, { gear: [5, 1, id === 12 ? 12 : 14] })
     g.units.length = 2
     const [p, q] = g.units
-    Object.assign(p, { x, z: z - 2, y: stairs.top, yaw: 0, pitch: -1.45, shield: 0 })
-    Object.assign(q, { x, z: z - 4.2, y: 0, shield: 0 })
+    Object.assign(p, { x, z, y: stairs.top, yaw: -sample.entry.yaw, pitch: -1.45, shield: 0 })
+    const [qx, qz] = at(sample.entry, 0, -6.2)
+    Object.assign(q, { x: qx, z: qz, y: 0, shield: 0 })
     g.command(0, { type: 'item', id })
     for (let i = 0; i < 12; i++) g.tick()
     const [item] = g.items
@@ -115,8 +114,10 @@ test('placed barriers, alarms and thrown pulse scans use the actual floor', () =
     if (id === 12) {
       assert(free(item.x, item.z, 0.46, 0, g.walls))
       assert(!free(item.x, item.z, 0.46, stairs.top, g.walls))
-      assert.equal(g.trace(x, 1, p.z, 0, 0, -1, 3), 3)
-      assert(g.trace(x, stairs.top + 1, p.z, 0, 0, -1, 3) < 3)
+      assert.equal(g.trace(x, 1, p.z, -Math.sin(sample.entry.yaw), 0, -Math.cos(sample.entry.yaw), 3), 3)
+      assert(
+        g.trace(x, stairs.top + 1, p.z, -Math.sin(sample.entry.yaw), 0, -Math.cos(sample.entry.yaw), 3) < 3,
+      )
     } else {
       if (id === 14) {
         assert.equal(item.active, false)

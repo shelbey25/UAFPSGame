@@ -16,7 +16,7 @@ Use Node.js 22 or newer. On a fresh checkout, run `npm ci` once. Run `npm start`
 - If a commander disconnects, AI takes over. Rejoin with the same link while the match is live. Select **Rematch** after the results screen to play again.
 - For a different port, run `PORT=3100 npm start`. Stop the server with Ctrl+C.
 
-The server is intended for a trusted local network. A public matchmaking or relay service is not included. Some Wi-Fi networks block connections between devices. Both clients can also connect from separate browser windows on one computer for testing.
+The Node server is intended for a trusted local network. The public Sites build runs the simulation in a host browser Web Worker and uses a separate room service. Some Wi-Fi networks block connections between devices. Both clients can also connect from separate browser windows on one computer for testing.
 
 ## Win the match
 
@@ -49,6 +49,20 @@ On **Teammates**, select Atlas, Echo, Nova or Scout. Pick a weapon and attachmen
 
 Press **M** to select a teammate by marker or name, or choose **All four**. Click a destination to move and hold. Shift-click queues up to five stops. Choose **Attack** or **Defend** and click a terminal to assign that objective. **Hunt** pursues opponents, **Follow** regroups the selection, and **Auto** restores autonomous play. Orders are private to your team. The map runs in real time.
 
+## Ride a Joyride
+
+[Joyride golf carts](previews/joyride.png) are parked around campus and shown in gold on the map. Walk up to one and press **E** to get in, then press it again to hop out. Each cart has four seats including the driver, a front passenger and two rear riders. The first person aboard drives.
+
+- Press **X** to move to the next seat. If a teammate is already there, the two of you trade places.
+- Everyone except the driver can aim, fire and reload while riding. Gadgets stay stowed until you get out.
+- Press **G** to call your squad. The first three to reach you fill the empty seats and shoot from them.
+- If you move to a passenger seat, a teammate aboard takes the wheel. They follow the map orders you gave them, or head for the nearest terminal your team does not hold.
+- Hitting an opponent at more than 32 km/h hurts them.
+
+The panel above your ammo shows who is in each seat and how much damage the cart can still take. A cart starts with 500 health. When a rider is shot, the cart absorbs 44% of the damage. Smoke means it is in trouble. At a quarter health it catches fire and [explodes](previews/joyride-blast.png) within five seconds, so bail out. The blast kills everyone still aboard, injures the attacker's opponents within eight metres and can set off other carts. A new cart appears where the old one was first parked after 20 seconds.
+
+Teammates never damage a cart their own side is using. An empty cart belongs to nobody, so either team can take it or destroy it. AI opponents fire at riders but do not use carts themselves.
+
 ## Ammo and refitting
 
 Everyone drops their loaded and reserve ammunition on death. Walk over a gold ammo case to collect its rounds. Each pickup goes to the corresponding reserve. Press **B** at any friendly terminal to refill your magazines and reserves. A successful terminal refill starts a personal 30-second cooldown across all checkpoints. Teammates use finite ammunition, collect compatible drops and visit checkpoints when low.
@@ -57,30 +71,30 @@ Press **L** at a friendly terminal to change your own equipment and select **App
 
 ## Controls
 
-| Control                  | Action                                                                      |
-| ------------------------ | --------------------------------------------------------------------------- |
-| W A S D, mouse           | Move and look. Click the game to capture the pointer.                       |
-| Left click               | Fire                                                                        |
-| Hold V or right-click    | Aim. Release to lower the weapon and exit the scope.                         |
-| Shift, C or Ctrl, Space  | Sprint, crouch, jump                                                        |
-| 1 / 2 / 3                | AR-28 rifle / SR-7 sniper / P-12 pistol                                     |
-| R                        | Reload. Reloading with rounds left is faster and retains a chambered round. |
-| Q / F                    | Use equipped throwables                                                     |
-| Z                        | Deploy equipped trap                                                        |
-| A–E while down           | Choose a friendly terminal to respawn                                       |
-| Hold E                   | Capture at a terminal for 8 seconds                                         |
-| B / L                    | Collect ammo / edit commander equipment at a friendly terminal              |
-| E                        | Enter or exit a nearby rover away from the terminal                         |
-| W S, A D, Space in rover | Accelerate and reverse, steer, brake                                        |
-| M / G                    | Command map / regroup all four teammates                                    |
-| Tab                      | Hold to see the scoreboard                                                  |
-| Esc or P                 | Match menu. Practice pauses. Multiplayer continues.                         |
+| Control                       | Action                                                                      |
+| ----------------------------- | --------------------------------------------------------------------------- |
+| W A S D, mouse                | Move and look. Click the game to capture the pointer.                       |
+| Left click / V                | Fire / hold to aim. Holding right-click also works.                          |
+| Shift, C or Ctrl, Space       | Sprint, crouch, jump                                                        |
+| 1 / 2 / 3                     | AR-28 rifle / SR-7 sniper / P-12 pistol                                     |
+| R                             | Reload. Reloading with rounds left is faster and retains a chambered round. |
+| Q / F                         | Use equipped throwables                                                     |
+| Z                             | Deploy equipped trap                                                        |
+| A–E while down                | Choose a friendly terminal to respawn                                       |
+| Hold E                        | Capture at a terminal for 8 seconds                                         |
+| B / L                         | Collect ammo / edit commander equipment at a friendly terminal              |
+| E                             | Get in or out of a nearby Joyride away from the terminal                    |
+| W S, A D, Space while driving | Accelerate and reverse, steer, brake                                        |
+| X in a Joyride                | Move to the next seat                                                       |
+| M / G                         | Command map / regroup all four teammates or call them aboard                |
+| Tab                           | Hold to see the scoreboard                                                  |
+| Esc or P                      | Match menu. Practice pauses. Multiplayer continues.                         |
 
 ## Graphics and performance
 
 The [loadout bar](previews/loadout-bar.png) shows loaded rounds and selection keys for all three weapons. The raised slot marks the active weapon. Gadget icons dim and show seconds left as they recharge. The right meter tracks the active magazine or reload progress.
 
-See the [lounge](previews/lounge.png), [stadium](previews/stadium.png), [shield bubble](previews/checkpoint.png), [loadout](previews/loadout.png) and [teammates](previews/teammates.png). The [earlier golden-hour preview](previews/golden-hour.mp4) uses scripted camera movement and predates the interiors and terminal update. Compare the same view of the Quad [before](previews/quad-before.png) and [after](previews/quad-golden-hour.png) the lighting and modeling update.
+See the [Joyride](previews/joyride.png), [lounge](previews/lounge.png), [stadium](previews/stadium.png), [shield bubble](previews/checkpoint.png), [loadout](previews/loadout.png) and [teammates](previews/teammates.png). These older screenshots show the previous arena. The [earlier golden-hour preview](previews/golden-hour.mp4) uses scripted camera movement and predates the interiors and terminal update. Compare the same view of the Quad [before](previews/quad-before.png) and [after](previews/quad-golden-hour.png) the lighting and modeling update.
 
 Open **Settings** with the gear on the title screen or from the match menu. Changes are saved in this browser.
 
@@ -91,23 +105,20 @@ Open **Settings** with the gear on the title screen or from the match menu. Chan
 
 ## The arena
 
-The [tactical map](previews/tuscaloosa.png) spans 316 × 264 game metres. **Gold stair symbols** mark 35 two-storey buildings, including Rounders, Gorgas Library, Gorgas House Museum and Smith Hall. To try one near the Crimson start, enter Rounders from University Boulevard at A, turn right and walk up the [signed stairs](previews/stairs.png). No jump or interaction key is needed. The minimap zooms in and shows the floor. Return to the same stairwell to walk back down.
+Combat uses the same full-scale landscape as [Walk the Quad](QUAD.md). Both read the mapped roads, paths, building outlines and trees in `public/quad.json`. The game places five terminals and six four-seat [Joyrides](previews/quad-joyride.jpg) in that landscape. The two teams start within boarding distance of a parked cart. Pedestrians only appear in the walking tour.
 
-Upstairs windows provide views and firing lanes. Solid floors block shots, and ammo and traps stay on the surface where they land. **Follow** and **Hunt** can take AI players upstairs or downstairs. While you’re upstairs, a move order inside your building sends a teammate to that floor. Orders outside it take them back down.
+Press **M** to see the tactical map. The gold stair marks identify 136 buildings with fictional two-storey play spaces. Walk through the signed entrance and take the stairs to reach the upper gallery. The minimap zooms and follows your floor. Floor slabs block shots and separate pickups and equipment. Squad members can follow orders up and down the stairs. The landmark buildings retain the tour’s limited access.
 
-The six landmark centres use the approximate points from `Tuscaloosa-Tour.kmz` and local offsets from `Tuscaloosa-Layout.txt`. One game metre represents five horizontal metres between markers. Denny Chimes anchors the south end of the Quad at C. The library sits slightly east of north at D, the smaller Gorgas House Museum is northwest of it, and Smith Hall is east. B is on Saban Field inside Bryant-Denny Stadium, southwest of Chimes. The roofed Coleman Coliseum is across campus in the southeast.
-
-The tower uses its supplied height of 35.052 m. The supplied KMZ contains no floor plans or building meshes. Footprints, interiors, other heights, streets, cover and objectives are fictionalized for play. All 47 buildings have ground-level passages. Spectator seating is scenery. This is an independent game with original team and character designs.
-
-Tour map references include Mapcarta and [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The layout draws on [UA's campus map collection](https://alabamamaps.ua.edu/contemporarymaps/campus/), the [orientation map](https://parents.sl.ua.edu/wp-content/uploads/sites/29/2025/01/PandFP-OrientationMap-2025-accessible.pdf), the [Quad map](https://uagameday.com/wp-content/uploads/2019/08/Quad-map-1.pdf), and [Rounders' listing](https://roundersonthestrip.com/contact/).
+The current map supersedes the compressed layout from the original KMZ and text offsets. The [geometry notes](map-tools/SOURCE.md) describe the projection and its limits. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
 
 ## Development
 
 - `npm test` runs the simulation tests. With the server running, `npm run test:live` opens three loopback clients to test room membership, order privacy, movement synchronization, disconnects, and practice isolation.
 - `server.js` serves the game and runs a 30 Hz authoritative simulation. Clients send input and receive snapshots at 15 Hz during play.
-- `game.js` owns combat, objectives, inventory and vehicles. `equipment.js` simulates gadgets using parameters in `public/rules.js`. `navigation.js` caches shared route fields. `public/world.js` defines the campus and collision geometry used by server and client.
-- `public/interiors.js` and `public/coliseum.js` define the floor plans shared by physics, navigation, the map and the renderer. `public/furnish.js` builds the furnishings and controls the nearest interior lights. `public/campus.js`, `grove.js` and `models.js` build the landmarks, vegetation, vehicles, operators and first-person equipment. Instancing, distance culling and two character detail levels keep the scene manageable.
-- `public/materials.js` layers large-scale weathering over tiled PBR textures. A low directional light lines up with the HDR sky. A cached 4096 × 2048 shadow map handles fixed objects and a separate 1024 × 1024 map follows nearby moving objects.
+- `game.js` and `equipment.js` run the match and equipment logic. `navigation.js` handles squad and vehicle routing.
+- `public/arena.js` and `public/world.js` provide shared collision geometry and movement. `public/landscape.js` builds the environment in both modes. The walking tour alone imports `crowd.js`. The simulation uses the precomputed static scenery in `props.json`.
+- `public/lofts.js` fits rooms to mapped shells and supplies the same oriented boxes to navigation, collision, the tactical map and `loft-art.js`. `public/cart.js` and `public/fleet.js` model and animate the Joyrides.
+- `public/materials.js` layers large-scale weathering over tiled PBR textures. A low directional light lines up with the HDR sky. A cached 4096 × 2048 shadow map handles fixed objects and a separate 2048 × 2048 map follows nearby moving objects.
 - `public/camera.js` traces 12, 26 or 40 samples per fog pixel through the sun shadows at half width and height. The final pass combines the scene, depth-aware camera blur, contact shadows, bloom, the weapon layer, a warm color grade and ACES tone mapping.
 - `public/particles.js` uses instanced GPU particles for sparks, dust, muzzle flashes, smoke, gas and explosive bursts. Flash grenades and triggered traps produce the bursts. Damage and hit detection are still controlled by the simulation. `public/render.js` animates the scene and integrates these effects.
 - `public/app.js`, `map.js`, and `audio.js` handle controls, UI, squad orders and synthesized effects. The [menu illustration and generation prompt](ART.md) are separate from the real-time scene.

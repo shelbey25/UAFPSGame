@@ -1,4 +1,15 @@
-import { SQUAD, HOLD, SUPPLY, REACH, REDEPLOY, gadget, starterAmmo, roster, loadout } from './public/rules.js'
+import {
+  SQUAD,
+  HOLD,
+  SUPPLY,
+  REACH,
+  REDEPLOY,
+  joyride,
+  gadget,
+  starterAmmo,
+  roster,
+  loadout,
+} from './public/rules.js'
 import { deploy, updateItems, shieldHit, knockback } from './equipment.js'
 import {
   zones,
@@ -15,15 +26,25 @@ import {
   move,
   LIMIT,
   DURATION,
-  X,
-  Z,
-  carCover,
+  minX,
+  minZ,
+  maxX,
+  maxZ,
+  CART,
+  carHit,
+  cartFits,
+  cartPoint,
+  cartSpace,
+  cartsTouch,
   separateCars,
 } from './public/world.js'
-import { waypoint, walkable } from './navigation.js'
+import { waypoint, walkable, route, curb } from './navigation.js'
 const dt = 1 / 30
 const blank = () => ({ f: 0, s: 0, run: false, aim: false, fire: false, yaw: 0, pitch: 0 })
-const viewY = (p) => p.y + (p.car >= 0 ? 1.55 : p.crouch ? 1.06 : 1.67)
+const idle = { f: 0, s: 0 },
+  brake = { f: 0, s: 0, jump: true }
+const viewY = (p) => p.y + (p.car >= 0 ? joyride.eye : p.crouch ? 1.06 : 1.67)
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 export function spawnPoint(center, r = 0) {
   for (let i = 0; i < 80; i++) {
     const t = Math.random() * 6.28,
@@ -58,6 +79,7 @@ function reset(p, checkpoint) {
     slow: 0,
     flash: 0,
     car: -1,
+    seat: -1,
     ammo: kits.map((k, i) => (empty(i) ? 0 : k.mag)),
     reserve: starterAmmo.map((n, i) => (empty(i) ? 0 : n + bonus * kits[i].mag)),
     rooted: 0,
@@ -100,6 +122,25 @@ function soldier(id, team, bot, slot) {
   return p
 }
 const order = () => ({ mode: 'auto', points: [] })
+function freshCart(id) {
+  const [x, z, yaw] = carPads[id]
+  return {
+    id,
+    x,
+    z,
+    yaw,
+    speed: 0,
+    turn: 0,
+    hp: joyride.hp,
+    wreck: 0,
+    seats: joyride.seats.map(() => -1),
+    last: -1, // Most recent driver and attacker. They get the credit for what the cart does next.
+    foe: -1,
+    mark: null,
+    nav: 0,
+    stuck: 0,
+  }
+}
 export class Game {
   constructor() {
     this.units = [soldier(0, 0, false, -1), soldier(1, 1, false, -1)]
@@ -112,7 +153,7 @@ export class Game {
       user: -1,
       contested: false,
     }))
-    this.cars = carPads.map(([x, z, yaw], id) => ({ x, z, yaw, id, driver: -1, speed: 0 }))
+    this.cars = carPads.map((_, id) => freshCart(id))
     this.orders = [0, 1].map(() => Array.from({ length: SQUAD }, order))
     this.drops = []
     this.walls = []
@@ -238,14 +279,17 @@ export class Game {
             if (goal) o.points = [{ x: goal.x, z: goal.z }]
           }
         } else if (Number.isFinite(m.x) && Number.isFinite(m.z)) {
-          const aim = { x: clamp(m.x, -X + 1, X - 1), z: clamp(m.z, -Z + 1, Z - 1) }
+          const aim = { x: clamp(m.x, minX + 1, maxX - 1), z: clamp(m.z, minZ + 1, maxZ - 1) }
           // The tactical map shows the upper plan of the commander's current building.
           const room = !p.dead && indoors(p.x, p.z)
           const upstairs = room?.plan?.stairs && p.y >= room.plan.stairs.top && indoors(aim.x, aim.z) === room
           const goal = zones.find((z) => distance(aim, z) < REACH) || walkable(aim, upstairs ? p : aim)
           if (!m.queue || o.mode !== 'move') o.points = []
           o.mode = 'move'
-          if (o.points.length < 5) o.points.push(goal.y ? goal : { x: goal.x, z: goal.z })
+          if (o.points.length < 5) {
+            const { x, y, z } = goal
+            o.points.push(y ? { x, y, z } : { x, z })
+          }
         }
         u.nav = 0
       })
@@ -267,27 +311,20 @@ export class Game {
     }
     if (m.type === 'car') {
       if (p.car >= 0) this.exit(p)
-      else {
-        const c = this.cars.find((c) => c.driver < 0 && distance(c, p) < 5)
-        if (
-          c &&
-          p.y <= 1.2 &&
-          !p.rooted &&
-          this.trace(p.x, 1 + p.y, p.z, c.x - p.x, -p.y, c.z - p.z, 1) === 1
-        ) {
-          c.driver = p.id
-          p.car = c.id
-          p.yaw = c.yaw
-          p.input.yaw = c.yaw
-          p.reload = 0
-          p.y = 0
-          p.vy = 0
-          p.shield = 0
-        }
+      else if (!p.rooted) {
+        const c = this.closest(
+          p,
+          this.cars.filter((c) => this.boardable(p, c, 5)),
+        )
+        if (c) this.board(p, c)
       }
       return
     }
-    if (p.car >= 0) return
+    if (m.type === 'seat') {
+      this.changeSeat(p)
+      return
+    }
+    if (p.seat === 0) return
     if (m.type === 'weapon' && [0, 1, 2].includes(m.id) && m.id !== p.weapon) {
       p.weapon = m.id
       p.reload = 0
@@ -296,27 +333,97 @@ export class Game {
     if (m.type === 'reload') this.reload(p)
     if (m.type === 'item') deploy(this, p, m.id)
   }
-  exit(p) {
+  // Whoever is aboard decides which team a cart belongs to. An empty one is fair game.
+  side(c) {
+    return this.units[c.seats.find((id) => id >= 0)]?.team ?? -1
+  }
+  boardable(p, c, reach) {
+    return (
+      p.y <= 1.2 &&
+      !c.wreck &&
+      c.hp > joyride.burn &&
+      c.seats.includes(-1) &&
+      [-1, p.team].includes(this.side(c)) &&
+      distance(c, p) < reach &&
+      this.trace(p.x, 1 + p.y, p.z, c.x - p.x, -p.y, c.z - p.z, 1) === 1
+    )
+  }
+  board(p, c) {
+    const seat = c.seats.indexOf(-1)
+    c.seats[seat] = p.id
+    Object.assign(p, {
+      car: c.id,
+      seat,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      ground: true,
+      reload: 0,
+      shield: 0,
+      bail: 0,
+    })
+    Object.assign(p, { crouch: false, capturing: false, resupplying: false, pushX: 0, pushZ: 0 })
+    p.input.yaw = p.yaw
+    this.sit(p, c)
+  }
+  sit(p, c) {
+    const seat = joyride.seats[p.seat]
+    Object.assign(p, cartPoint(c, seat.x, seat.z))
+    p.speed = Math.abs(c.speed)
+    if (p.seat) return
+    c.last = p.id
+    p.yaw = p.input.yaw = c.yaw
+    p.pitch = p.input.pitch = 0
+  }
+  // Step to the next seat, trading places with a teammate if it is taken.
+  changeSeat(p) {
     const c = this.cars[p.car]
-    for (let i = 0; i < 16; i++) {
-      const a = c.yaw + (i * Math.PI) / 8,
-        x = c.x + Math.cos(a) * 3,
-        z = c.z + Math.sin(a) * 3
-      if (
-        free(x, z, 0.46, 0, this.walls) &&
-        !this.cars.some((o) => o !== c && Math.hypot(o.x - x, o.z - z) < 2.6) &&
-        this.trace(c.x, 1, c.z, x - c.x, 0, z - c.z, 1) === 1
-      ) {
-        p.x = x
-        p.z = z
-        break
+    if (!c) return
+    const from = p.seat
+    for (let i = 1; i < c.seats.length; i++) {
+      const to = (from + i) % c.seats.length,
+        other = this.units[c.seats[to]]
+      if (other && !other.bot) continue
+      c.seats[from] = other ? other.id : -1
+      c.seats[to] = p.id
+      if (other) {
+        other.seat = from
+        this.sit(other, c)
       }
+      p.seat = to
+      this.sit(p, c)
+      break
     }
-    c.driver = -1
-    c.speed = 0
-    p.car = -1
-    p.vx = p.vz = 0
-    p.y = 0
+    p.reload = 0
+    p.cd = Math.max(p.cd, 0.3)
+  }
+  exit(p) {
+    const c = this.cars[p.car],
+      seat = joyride.seats[p.seat],
+      side = Math.sign(seat.x)
+    // Step off beside the seat, then try the far side and further around the cart.
+    const spots = []
+    for (const out of [1.42, 2.2])
+      for (const k of [side, -side])
+        for (const along of [seat.z, 0, 1.6, -1.6]) spots.push(cartPoint(c, k * out, along))
+    for (let i = 0; i < 16; i++)
+      spots.push({
+        x: c.x + Math.cos(c.yaw + (i * Math.PI) / 8) * 3,
+        z: c.z + Math.sin(c.yaw + (i * Math.PI) / 8) * 3,
+      })
+    const spot = spots.find(
+      ({ x, z }) =>
+        free(x, z, 0.46, 0, this.walls) &&
+        !this.cars.some((o) => {
+          const at = cartSpace(o, { x, z })
+          return Math.abs(at.x) < CART.w + 0.46 && Math.abs(at.z) < CART.l + 0.46
+        }) &&
+        this.trace(c.x, 1, c.z, x - c.x, 0, z - c.z, 1) === 1,
+    )
+    if (spot) Object.assign(p, spot)
+    c.seats[p.seat] = -1
+    Object.assign(p, { car: -1, seat: -1, y: 0, vx: 0, vy: 0, vz: 0, speed: 0, ground: true, nav: 0 })
   }
   reload(p) {
     const k = kits[p.weapon]
@@ -355,7 +462,7 @@ export class Game {
   shoot(p) {
     const k = kits[p.weapon],
       b = p.bot || p.ai
-    if (p.cd > 0 || p.reload || p.car >= 0) return
+    if (p.cd > 0 || p.reload || p.seat === 0) return
     if (p.ammo[p.weapon] <= 0) {
       this.reload(p)
       return
@@ -363,10 +470,12 @@ export class Game {
     p.shield = 0
     p.ammo[p.weapon]--
     p.cd = b ? [0.29, 1.44, 0.34][p.weapon] + Math.random() * 0.12 : k.delay
+    // A passenger braces against the seat, so a moving cart costs less accuracy than running.
+    const pace = p.car >= 0 ? Math.min(p.speed, 12) / 2 : p.speed
     const error = b
       ? ([0.052, 0.021, 0.043][p.weapon] + Math.random() * 0.016) *
         (p.mod === 2 ? 0.78 : p.mod === 0 && p.speed > 1 ? 0.72 : 1)
-      : k.spread * (p.input.aim ? 0.08 : p.mod === 0 ? 0.46 : 1) * (p.crouch ? 0.65 : 1) * (1 + p.speed / 10)
+      : k.spread * (p.input.aim ? 0.08 : p.mod === 0 ? 0.46 : 1) * (p.crouch ? 0.65 : 1) * (1 + pace / 10)
     const yaw = p.yaw + (Math.random() - 0.5) * error,
       pitch = p.pitch + p.kick + (Math.random() - 0.5) * error
     const dx = Math.sin(yaw) * Math.cos(pitch),
@@ -377,7 +486,8 @@ export class Game {
       target = null,
       head = false
     hit = shieldHit(this.items, p.x, y, p.z, dx, dy, dz, hit)
-    hit = carCover(this.cars, p.x, y, p.z, dx, dy, dz, hit)
+    const panel = this.panels(p, p.x, y, p.z, dx, dy, dz, hit)
+    hit = panel.t
     for (const u of this.units) {
       if (u.dead || u.team === p.team) continue
       const x = u.x - p.x,
@@ -385,17 +495,19 @@ export class Game {
         len = (x * dx + z * dz) / (dx * dx + dz * dz)
       if (len < 0 || len > hit) continue
       const height = y + dy * len - viewY(u),
-        width = Math.hypot(x - len * dx, z - len * dz)
-      if (
-        u.car >= 0
-          ? width < 1.22 && height > -1.38 && height < 0.6
-          : height < 0.28 && height > u.y - viewY(u) && width < (height > -0.19 ? 0.265 : 0.43)
-      ) {
+        width = Math.hypot(x - len * dx, z - len * dz),
+        low = u.car >= 0 ? -0.86 : u.y - viewY(u)
+      if (height < 0.28 && height > low && width < (height > -0.19 ? 0.265 : 0.43)) {
         target = u
         hit = len
-        head = height > -0.19 && u.car < 0
+        head = height > -0.19
       }
     }
+    // The frame soaks up whatever a rider is spared, so a cart under fire always wears down.
+    const power = b ? [14, 44, 20][p.weapon] : k.damage,
+      guard = target?.car >= 0 ? 0.56 : 1,
+      struck = target ? this.cars[target.car] : panel.car
+    const dented = !!struck && this.dent(struck, target ? power * (1 - guard) : power, p)
     this.fx.push({
       type: 'shot',
       id: p.id,
@@ -403,17 +515,53 @@ export class Game {
       y: y + dy * hit,
       z: p.z + dz * hit,
       wall: !target && hit < k.range,
+      car: dented ? struck.id : undefined,
     })
-    if (target)
-      this.damage(
-        target,
-        Math.ceil((b ? [14, 44, 20][p.weapon] : k.damage) * (head ? 1.85 : 1) * (target.car >= 0 ? 0.56 : 1)),
-        p,
-        k.name,
-        head,
-      )
+    if (target) this.damage(target, Math.ceil(power * (head ? 1.85 : 1) * guard), p, k.name, head)
     if (!b)
       p.velocity += k.kick * (p.mod === 2 ? 0.56 : 1) * (p.crouch ? 0.8 : 1) * (p.input.aim ? 0.8 : 1) * 32
+  }
+  // Carts carrying the shooter's own team never stop their shots.
+  panels(p, ...ray) {
+    return carHit(
+      this.cars.filter((c) => this.side(c) !== p.team),
+      ...ray,
+    )
+  }
+  dent(c, amount, by) {
+    if (c.wreck || this.side(c) === by.team) return false
+    c.hp = Math.max(0, c.hp - amount)
+    c.foe = by.id
+    if (!c.hp) this.explode(c)
+    return true
+  }
+  explode(c) {
+    const by = this.units[c.foe]
+    c.hp = 0
+    c.wreck = joyride.wreck
+    c.speed *= 0.4
+    this.fx.push({ type: 'boom', car: c.id, by: by.id, x: c.x, y: 0.6, z: c.z })
+    for (const id of c.seats)
+      if (id >= 0) {
+        this.units[id].shield = 0
+        this.damage(this.units[id], 999, by, 'Joyride blast')
+      }
+    const reach = (p) => {
+      const height = p.y ?? 0
+      const d = Math.hypot(p.x - c.x, height, p.z - c.z)
+      return d < 8 && this.trace(c.x, 1.1, c.z, p.x - c.x, height, p.z - c.z, 1) === 1 ? 1 - d / 9 : 0
+    }
+    for (const u of this.units) {
+      const k = u.dead || u.car >= 0 ? 0 : reach(u)
+      if (!k) continue
+      const d = distance(c, u) || 1
+      u.pushX = ((u.x - c.x) * 20 * k) / d
+      u.pushZ = ((u.z - c.z) * 20 * k) / d
+      u.vy = Math.max(u.vy, 6 * k)
+      u.ground = false
+      this.damage(u, Math.ceil(110 * k), by, 'Joyride blast')
+    }
+    for (const o of this.cars) if (o !== c && reach(o)) this.dent(o, 260 * reach(o), by)
   }
   smoke(a, b) {
     for (const s of this.items) {
@@ -445,6 +593,105 @@ export class Game {
       ) || pref
     )
   }
+  foes(p) {
+    return this.units.filter((u) => u.team !== p.team && !u.dead)
+  }
+  // Pick the closest rival in range with a clear line of fire.
+  spot(p) {
+    p.think -= dt
+    if (p.think <= 0) {
+      p.think = 0.14 + Math.random() * 0.13
+      let best = [54, 100, 32][p.weapon]
+      p.target = null
+      for (const q of this.foes(p)) {
+        const len = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z)
+        if (len > best || q.shield > 0 || (p.mod !== 1 && this.smoke(p, q))) continue
+        const ray = [p.x, viewY(p) - 0.07, p.z, q.x - p.x, viewY(q) - viewY(p) - 0.2, q.z - p.z, 1]
+        if (this.trace(...ray) < 1 || this.panels(p, ...ray).car || shieldHit(this.items, ...ray) < 1) continue
+        best = len
+        p.target = q
+      }
+    }
+    const stock = p.ammo[p.weapon] + p.reserve[p.weapon]
+    return p.target && !p.target.dead && p.flash < 0.4 && stock ? p.target : null
+  }
+  face(p, enemy) {
+    p.yaw = Math.atan2(enemy.x - p.x, p.z - enemy.z)
+    p.pitch = Math.atan2(viewY(enemy) - viewY(p) - 0.2, distance(p, enemy))
+  }
+  // Teammates ride along with their commander, cover the cart, and get out when the trip is over.
+  passenger(p) {
+    const c = this.cars[p.car],
+      lead = this.units[p.team],
+      driver = this.units[c.seats[0]],
+      o = this.orders[p.team][p.slot] || { mode: 'auto', points: [] }
+    if (!p.ammo[p.weapon]) this.reload(p)
+    const enemy = p.seat ? this.spot(p) : null
+    if (enemy) {
+      this.face(p, enemy)
+      this.shoot(p)
+    } else if (p.seat) {
+      // Nothing to shoot at: watch the open side of the cart.
+      p.yaw = c.yaw + Math.sin(this.elapsed * 0.7 + p.id) * 0.4 + Math.sign(joyride.seats[p.seat].x) * 0.7
+      p.pitch = 0
+    }
+    if (o.points.length > 1 && distance(c, o.points[0]) < 9) o.points.shift()
+    if (c.hp <= joyride.burn) p.bail += dt
+    const escorting = p.bot && lead.car === c.id
+    // Any order but Follow means "drop me off", unless the driver has the same destination and is still on the way.
+    const plan = driver?.bot && this.orders[p.team][driver.slot].points[0]
+    const shared = plan && o.points[0] && distance(plan, o.points[0]) < 4 && !this.arrived(c, plan)
+    const done = p.seat > 0 && o.mode !== 'follow' && !shared
+    if (p.bail > 0.5 + p.slot * 0.3 || (Math.abs(c.speed) < 4 && (!escorting || done))) this.exit(p)
+  }
+  arrived(c, goal, reach = 7.5) {
+    return distance(c, goal) < reach || distance(c, curb(goal)) < 3
+  }
+  // Swing wide of a parked cart or wreck in the lane ahead.
+  detour(c) {
+    for (const o of this.cars) {
+      const at = cartSpace(c, o)
+      if (o === c || at.z < 0 || at.z > 11 || Math.abs(at.x) > 3.1) continue
+      if (distance(c, o) > distance(c, c.mark) + 3) continue
+      const side = at.x > 0 ? -1 : 1
+      const pass = [side, -side]
+        .map((k) => cartPoint(c, at.x + k * 3.8, at.z))
+        .find((p) => free(p.x, p.z, 1.3, 0, this.walls))
+      if (pass) return pass
+    }
+  }
+  // With the commander in a passenger seat, the driver heads for its own order or the nearest open terminal.
+  chauffeur(p, c) {
+    if (!p.bot || this.units[p.team].car !== c.id || c.hp <= joyride.burn) return brake
+    const o = this.orders[p.team][p.slot],
+      hunting = o.mode === 'hunt'
+    const goal = hunting
+      ? this.closest(c, this.foes(p))
+      : o.points[0] ||
+        this.closest(
+          c,
+          this.zones.filter((z) => z.owner !== p.team || z.contested),
+        )
+    if (!goal || this.arrived(c, goal, hunting ? 20 : 7.5)) return brake
+    const stop = curb(goal)
+    c.nav -= dt
+    if (c.nav <= 0 || !c.mark) {
+      c.mark = route(c, stop)
+      c.nav = 0.25
+    }
+    const mark = this.detour(c) || c.mark
+    const error = wrap(Math.atan2(mark.x - c.x, c.z - mark.z) - c.yaw),
+      sharp = Math.abs(error)
+    // Blocked for a moment: back out with the wheel turned the other way.
+    c.stuck = c.stuck < 0 ? Math.min(0, c.stuck + dt) : Math.abs(c.speed) < 1 ? c.stuck + dt : 0
+    if (c.stuck > 0.9) c.stuck = -1.2
+    if (c.stuck < 0) return { f: -0.7, s: -Math.sign(error) }
+    const pace = Math.min(sharp > 1 ? 5 : sharp > 0.4 ? 8 : 14, 3 + distance(c, stop) * 0.7)
+    return {
+      f: c.speed < pace ? 1 : c.speed > pace + 2 ? -0.7 : 0,
+      s: clamp(error * 2.4, -1, 1),
+    }
+  }
   robot(p) {
     const o = this.orders[p.team][p.slot] || { mode: 'auto', points: [] }
     const range = (q) => Math.hypot(q.x - p.x, (q.y ?? 0) - p.y, q.z - p.z)
@@ -466,7 +713,6 @@ export class Game {
     }
     p.resupplying = !!refill
     if (refill === supplyPoint && refill && range(refill) < REACH) this.supply(p)
-    const foes = this.units.filter((u) => u.team !== p.team && !u.dead)
     // A console's center is solid. Reaching its interaction area completes a queued stop.
     const stop = o.points[0]
     const atTerminal = o.points.length > 1 && this.terminal(p)
@@ -476,42 +722,33 @@ export class Game {
     }
     let goal = o.points[0]
     if (o.mode === 'follow') goal = this.units[p.team]
-    if (o.mode === 'hunt') goal = this.closest(p, foes)
+    // Following a commander who has a seat to spare means climbing in.
+    const lift = o.mode === 'follow' && this.cars[goal.car]
+    const boarding = lift && lift.seats.includes(-1) && lift.hp > joyride.burn
+    if (boarding && Math.abs(lift.speed) < 3 && !p.rooted && this.boardable(p, lift, 3.2)) {
+      this.board(p, lift)
+      return
+    }
+    if (o.mode === 'hunt') goal = this.closest(p, this.foes(p))
     if (!goal) goal = this.autoGoal(p)
     if (refill) goal = refill
     if (!stock && !supplyPoint && !box) goal = this.closest(p, this.zones)
     const zone = this.zones.find((z) => distance(goal, z) < 0.3)
     const seize = zone && zone.owner !== p.team && o.mode !== 'defend' && !refill && o.points.length <= 1
-    p.think -= dt
     p.nav -= dt
-    if (p.think <= 0) {
-      p.think = 0.14 + Math.random() * 0.13
-      let best = [54, 100, 32][weapon]
-      p.target = null
-      for (const q of foes) {
-        const len = range(q)
-        if (len > best || q.shield > 0 || (p.mod !== 1 && this.smoke(p, q))) continue
-        const ray = [p.x, viewY(p) - 0.07, p.z, q.x - p.x, viewY(q) - viewY(p) - 0.2, q.z - p.z, 1]
-        if (this.trace(...ray) < 1 || carCover(this.cars, ...ray) < 1 || shieldHit(this.items, ...ray) < 1)
-          continue
-        best = len
-        p.target = q
-      }
-    }
-    const enemy = p.target && !p.target.dead && p.flash < 0.4 && stock ? p.target : null
+    const enemy = this.spot(p)
     p.capturing = !!seize && this.terminal(p) === zone && !enemy && !p.flash
     if (p.nav <= 0) {
       let end = zone ? walkable(zone) : goal
       if (!refill && !seize && (o.mode === 'follow' || o.mode === 'defend' || (zone && o.mode !== 'move'))) {
         const a = p.slot * 2.4,
-          r = o.mode === 'follow' ? 3.5 : weapon === 1 ? 7 : 3.9
+          r = boarding ? 1.7 : o.mode === 'follow' ? 3.5 : weapon === 1 ? 7 : 3.9
         end = walkable({ x: goal.x + Math.sin(a) * r, z: goal.z + Math.cos(a) * r }, goal)
       }
       p.mark = range(end) < 0.83 ? null : waypoint(p, end)
       p.nav = 0.18 + Math.random() * 0.1
     }
-    const push =
-      refill || !enemy || o.mode === 'move' || range(enemy) < 2 || range(enemy) > [16, 48, 6][weapon]
+    const push = refill || !enemy || o.mode === 'move' || range(enemy) < 2 || range(enemy) > [16, 48, 6][weapon]
     let dx = 0,
       dz = 0
     if (p.mark && push && !p.capturing && !(zone && o.mode === 'move' && range(goal) < 1.53)) {
@@ -520,8 +757,7 @@ export class Game {
       dz = (p.mark.z - p.z) / len
     }
     if (enemy) {
-      p.yaw = Math.atan2(enemy.x - p.x, p.z - enemy.z)
-      p.pitch = Math.atan2(viewY(enemy) - viewY(p) - 0.2, distance(p, enemy))
+      this.face(p, enemy)
       if (!push && o.mode !== 'defend') {
         const s = Math.sin(this.elapsed * 1.8 + p.id) * (weapon === 1 ? 0.12 : 0.42)
         dx += Math.cos(p.yaw) * s
@@ -548,29 +784,59 @@ export class Game {
       move(p, -dz * pace, dx * pace, 0.46, this.walls)
     if (p.y > 0 || p.vy) stepFoot(p, { ...blank(), yaw: p.yaw }, dt, this.walls)
   }
-  drive(p) {
-    const c = this.cars[p.car],
-      i = p.input
-    c.speed = clamp((c.speed + i.f * dt * 20) * Math.exp(-dt * (i.jump ? 7 : i.f ? 0.44 : 1.45)), -12, 29)
-    c.yaw += dt * i.s * 1.92 * clamp(c.speed / 6, -1, 1)
-    const x = c.x + Math.sin(c.yaw) * dt * c.speed,
-      z = c.z - Math.cos(c.yaw) * dt * c.speed
-    if (
-      free(x, z, 1.9, 0, this.walls) &&
-      !this.cars.some((o) => o !== c && Math.hypot(o.x - x, o.z - z) < 3.9)
-    ) {
-      c.x = x
-      c.z = z
-    } else c.speed *= -0.24
-    p.x = c.x
-    p.z = c.z
-    p.yaw = c.yaw
-    p.speed = Math.abs(c.speed)
-    for (const u of this.units)
-      if (u.team !== p.team && !u.dead && u.y < 2.2 && distance(c, u) < 2.2 && p.speed > 9) {
-        this.damage(u, Math.round(p.speed * 3), p, 'Rover')
-        c.speed *= 0.25
-      }
+  roll(c) {
+    if (c.wreck) {
+      // Hold the replacement back while another cart is parked on its pad.
+      const pad = freshCart(c.id),
+        blocked = this.cars.some((o) => o !== c && cartsTouch(o, pad))
+      c.wreck = blocked && c.wreck < joyride.fade ? joyride.fade : Math.max(0, c.wreck - dt)
+      if (!c.wreck) Object.assign(c, pad)
+    } else if (c.hp <= joyride.burn) {
+      c.hp -= (dt * joyride.burn) / joyride.fuse
+      if (c.hp <= 0) this.explode(c)
+    }
+    // If the wheel is free, a teammate already aboard slides over to it.
+    const relief = this.units[c.seats[0]] ? null : this.units.find((u) => u.bot && u.car === c.id)
+    if (relief) {
+      c.seats[relief.seat] = -1
+      c.seats[0] = relief.id
+      relief.seat = 0
+    }
+    const p = this.units[c.seats[0]]
+    const i = !p ? idle : p.bot || p.ai ? this.chauffeur(p, c) : p.input
+    c.turn = i.s
+    c.speed = clamp(
+      (c.speed + i.f * dt * 20) * Math.exp(-dt * (c.wreck ? 2.4 : i.jump ? 7 : i.f ? 0.44 : 1.45)),
+      -12,
+      29,
+    )
+    if (!i.f && Math.abs(c.speed) < 0.05) c.speed = 0
+    if (c.speed) this.steer(c, i.s)
+    for (const id of c.seats) if (id >= 0) this.sit(this.units[id], c)
+    const by = this.units[c.last]
+    if (c.wreck || !by || Math.abs(c.speed) <= 9) return
+    for (const u of this.units) {
+      if (u.team === by.team || u.dead || u.car >= 0 || u.y >= 2.2) continue
+      const at = cartSpace(c, u)
+      if (Math.abs(at.x) > CART.w + 0.4 || Math.abs(at.z) > CART.l + 0.6) continue
+      this.damage(u, Math.round(Math.abs(c.speed) * 3), by, 'Joyride')
+      c.speed *= 0.25
+    }
+  }
+  // Swing the nose around the rear axle. If the turn is blocked, carry on straight before bouncing off.
+  steer(c, s) {
+    const axle = -1.2,
+      turn = c.yaw + dt * s * 1.92 * clamp(c.speed / 6, -1, 1),
+      rear = cartPoint(c, 0, axle)
+    for (const yaw of [turn, c.yaw]) {
+      const next = { ...cartPoint({ ...rear, yaw }, 0, dt * c.speed - axle), yaw }
+      if (!cartFits(next.x, next.z, yaw, this.walls)) continue
+      const jam = (o) => cartsTouch(next, o) && (!cartsTouch(c, o) || distance(next, o) < distance(c, o))
+      if (this.cars.some((o) => o !== c && jam(o))) continue
+      Object.assign(c, next)
+      return
+    }
+    c.speed *= -0.24
   }
   capture() {
     for (const z of this.zones) {
@@ -627,8 +893,15 @@ export class Game {
       p.velocity += (-250 * p.kick - 23 * p.velocity) * dt
       p.kick += p.velocity * dt
       knockback(p, this.walls)
-      if (p.bot || p.ai) this.robot(p)
-      else if (p.car >= 0) this.drive(p)
+      if (p.car >= 0) {
+        if (p.bot || p.ai) this.passenger(p)
+        else if (p.seat) {
+          p.yaw = p.input.yaw
+          p.pitch = p.input.pitch
+          if ((p.input.fire || p.trigger) && p.flash < 3) this.shoot(p)
+        }
+        p.trigger = false
+      } else if (p.bot || p.ai) this.robot(p)
       else {
         const i = p.input
         p.yaw = i.yaw
@@ -642,6 +915,7 @@ export class Game {
         p.trigger = false
       }
     }
+    for (const c of this.cars) this.roll(c)
     for (const p of this.units)
       if (!p.dead) {
         separateCars(p, this.cars, this.walls)
@@ -669,7 +943,17 @@ export class Game {
       time: this.elapsed,
       score: this.score,
       zones: this.zones,
-      cars: this.cars,
+      cars: this.cars.map(({ id, x, z, yaw, speed, turn, hp, wreck, seats }) => ({
+        id,
+        x,
+        z,
+        yaw,
+        speed,
+        turn,
+        hp,
+        wreck,
+        seats,
+      })),
       items: this.items,
       drops: this.drops.map(({ id, x, y, z }) => ({ id, x, y, z })),
       terminal: this.terminal(me)?.id,
@@ -716,6 +1000,7 @@ export class Game {
         speed: p.speed,
         crouch: p.crouch,
         car: p.car,
+        seat: p.seat,
         shield: p.shield,
         weapon: p.weapon,
         kills: p.kills,

@@ -1,8 +1,8 @@
 import * as T from './three.module.js'
 import { Batch } from './batch.js'
-import { texture } from './materials.js'
+import { loftInterior } from './loft-art.js'
 import { at } from './district.js'
-import { rng } from './world.js'
+import { rng } from './random.js'
 const limestone = 0xebdfc8,
   trim = 0xfcf5e7,
   iron = 0x393533,
@@ -51,16 +51,17 @@ function signmaker(scene) {
     uv = [],
     indices = []
   const signs = new Map()
-  function sign(title, frame, u, y, v, w, h) {
+  function sign(title, frame, u, y, v, w, h, heading) {
     if (!title) return
     const label = names.get(title) || title
-    if (!signs.has(label)) {
+    const key = heading ? heading + '/' + label : label
+    if (!signs.has(key)) {
       const i = signs.size,
         l = (i % 4) * 512,
         t = Math.floor(i / 4) * 96
       if (t + 96 > 4096) return
-      signs.set(label, [l, t])
-      g.fillStyle = '#312a22'
+      signs.set(key, [l, t])
+      g.fillStyle = heading ? '#37202a' : '#312a22'
       g.fillRect(l, t, 512, 96)
       g.strokeStyle = '#c8a56a'
       g.lineWidth = 2
@@ -69,9 +70,10 @@ function signmaker(scene) {
       g.textAlign = 'center'
       g.font = '16px Georgia, serif'
       g.fillText(
-        /Hall$|Library$|Museum$|Stadium$|Mansion$/.test(label)
-          ? 'T H E   U N I V E R S I T Y   O F   A L A B A M A'
-          : 'T U S C A L O O S A   ·   A L A B A M A',
+        heading ||
+          (/Hall$|Library$|Museum$|Stadium$|Mansion$/.test(label)
+            ? 'T H E   U N I V E R S I T Y   O F   A L A B A M A'
+            : 'T U S C A L O O S A   ·   A L A B A M A'),
         l + 256,
         t + 30,
         446,
@@ -79,7 +81,7 @@ function signmaker(scene) {
       g.font = 'bold 36px Georgia, serif'
       g.fillText(label.toUpperCase(), l + 256, t + 72, 474)
     }
-    const [l, t] = signs.get(label),
+    const [l, t] = signs.get(key),
       base = pos.length / 3
     for (const [a, b] of [
       [0, 0],
@@ -122,7 +124,7 @@ function portico(b, e, h) {
   const { box, shaft } = tools(b, e)
   const { w, d, columns } = e.portico
   const top = Math.min(h - 0.7, 9.3)
-  box(0, 0.06, 1, w + 0.34, 0.1, 2.6, limestone, 'concrete')
+  box(0, e.rise ? 0.06 : -0.03, 1, w + 0.34, 0.1, 2.6, limestone, 'concrete')
   for (const u of columns) {
     shaft(u, top / 2, d, 0.58, top - 0.4, trim)
     for (const [y, t, s] of [
@@ -232,7 +234,8 @@ export function architecture(scene, mat, data, plan) {
     if (!tiles.has(key)) tiles.set(key, [new Batch(), new Batch()])
     const [shell, detail] = tiles.get(key),
       e = b.entry
-    if (e) vestibule(detail, e, sign, b.special)
+    if (e) vestibule(detail, e, sign, b.special || b.plan?.stairs)
+    if (b.plan?.stairs) loftInterior(detail, b.plan, e, sign)
     if (b.special) continue
     const small = Math.min(b.r - b.l, b.b - b.t) < 10
     const residential = ['terrace', 'house', 'apartments', 'residential'].includes(b.kind)
@@ -370,8 +373,21 @@ export function architecture(scene, mat, data, plan) {
   })
   return (pos) => {
     const room = plan.entrance(pos.x, pos.z, 3)
+    const loft = plan.building(pos.x, pos.z)?.plan
     for (const [o, box] of visible) o.visible = box.distanceToPoint(pos) < 142
     lamps.forEach((l, i) => {
+      if (loft?.stairs) {
+        // Keep the fixtures above the occupied floor, with a second light
+        // on the stairwell to ease the transition to the upper gallery.
+        const { stairs, room: hall } = loft
+        const upper = pos.y > stairs.top
+        const [x, z] = at(hall, 0, hall.d * (i ? -0.22 : 0.22))
+        l.position.set(x, (upper ? loft.roof : loft.ceiling) - 0.29, z)
+        if (i && Math.hypot(pos.x - stairs.x, pos.z - stairs.z) < 4)
+          l.position.set(stairs.x, loft.roof - 0.42, stairs.z)
+        l.intensity = 15
+        return
+      }
       if (!room) {
         l.intensity = 0
         return

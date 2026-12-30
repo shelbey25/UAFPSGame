@@ -1,5 +1,5 @@
 import * as T from './three.module.js'
-import { breakup } from './materials.js'
+import { breakup, sun } from './materials.js'
 import { rng } from './world.js'
 
 // Reusable GPU pools. Each event uploads starting conditions once. All motion,
@@ -79,8 +79,96 @@ const fragmentShader = `
     gl_FragColor=vec4(light,clamp(alpha,0.,1.)*mix(1.,.012,thermal));
   }
 `
+// Burning fuel. One puff is born white-hot, cools through orange to embers and ends as smoke lit by the
+// low sun. Premultiplied alpha lets it change from pure light to solid soot without swapping pools.
+const blazeVertex = `
+  attribute vec4 origin;
+  attribute vec4 velocity;
+  attribute vec4 tint;
+  attribute vec4 params;
+  uniform float clock;
+  uniform vec3 sun;
+  varying vec2 v;
+  varying vec3 lamp,sky;
+  varying float heat,soot,density,seed,age,height,tongue;
+  void main(){
+    float t=clock-origin.w;
+    age=t/max(.001,velocity.w);
+    if(t<0.||age>=1.){ gl_Position=vec4(2.,2.,2.,1.);return; }
+    seed=fract(params.w);
+    tongue=step(1.,params.w);
+    vec3 world=origin.xyz+velocity.xyz*(1.-exp(-params.z*t))/params.z;
+    // Hot gas gathers speed as it climbs, then leans with the breeze.
+    world+=vec3(.55,tint.w,-.24)*t*t/(t+.55);
+    world+=vec3(sin(t*1.3+seed*40.),.4*sin(t*1.7+seed*23.),cos(t*1.1+seed*31.))*.34*t/(t+.7);
+    float size=params.x*(.42+.58*(1.-exp(-t*9.)))+params.y*t/(1.+t*.22);
+    float spin=mix(seed*6.28+(seed-.5)*2.6*t/(1.+t),(seed-.5)*.7,tongue);
+    float c=cos(spin),s=sin(spin);
+    vec4 view=viewMatrix*vec4(world,1.);
+    vec2 shape=position.xy*mix(vec2(1.),vec2(.78,1.7),tongue)*size;
+    vec2 corner=vec2(c*shape.x-s*shape.y,s*shape.x+c*shape.y);
+    view.xy+=corner;
+    // Bring the light into the turning frame of the billboard.
+    vec3 l=mat3(viewMatrix)*sun,u=mat3(viewMatrix)*vec3(0.,1.,0.);
+    lamp=vec3(c*l.x+s*l.y,c*l.y-s*l.x,l.z);
+    sky=vec3(c*u.x+s*u.y,c*u.y-s*u.x,u.z);
+    height=world.y+(vec4(corner,0.,0.)*viewMatrix).y;
+    heat=tint.x*exp(-t*tint.y);
+    soot=tint.z;
+    density=smoothstep(0.,.05+.1*tongue,age)*(1.-smoothstep(.5,1.,age));
+    gl_Position=projectionMatrix*view;
+    v=uv-.5;
+  }
+`
+const blazeFragment = `
+  varying vec2 v;
+  varying vec3 lamp,sky;
+  varying float heat,soot,density,seed,age,height,tongue;
+  uniform sampler2D noiseTex;
+  uniform float clock,thermal,reduce;
+  float billow(vec2 p){
+    return texture2D(noiseTex,p,1.6).r*.66+texture2D(noiseTex,p*2.7+.31,1.6).r*.34;
+  }
+  // White-hot to orange, then quickly dark. Letting dull red linger turns the smoke pink in the haze.
+  vec3 fire(float glow){
+    return vec3(9.4,3.6,1.05)*pow(vec3(glow),vec3(1.75,2.3,3.7))*smoothstep(.02,.34,glow);
+  }
+  // Licking flame: wide and white at the root, torn into points as the noise races up through it.
+  void lick(){
+    float up=v.y+.5;
+    float n=billow(vec2(v.x*.55,v.y*.4-clock*.62)+seed*vec2(3.1,7.7));
+    float wide=mix(.44,.1,up*up);
+    float x=(v.x+(n-.5)*.7*up)/wide;
+    float body=(1.-x*x)*smoothstep(0.,.2,up)*smoothstep(1.,.55,up)+(n-.52)*1.5*smoothstep(.0,.3,up);
+    float alpha=smoothstep(.12,.5,body)*density*smoothstep(-.02,.2,height);
+    if(alpha<.01)discard;
+    vec3 c=fire(heat*clamp(.36+body*.56-up*.3,0.,1.1))*alpha*mix(.46,.16,reduce);
+    gl_FragColor=vec4(c,alpha*.42)*mix(1.,.02,thermal);
+  }
+  void main(){
+    if(tongue>.5){ lick();return; }
+    float r=length(v)*2.;
+    if(r>1.)discard;
+    vec2 p=v*.34+vec2(seed*7.13,seed*3.7);
+    vec2 curl=vec2(billow(p+vec2(0.,age*.09)),billow(p+vec2(.47,-age*.07)))-.5;
+    float n=billow(p*1.35+curl*.42);
+    float body=1.-r*r+(n-.5)*2.5;
+    float alpha=smoothstep(.05+age*.5,.42+age*.62,body)*density;
+    if(alpha<.004)discard;
+    // Treat each puff as a lumpy ball, so one side catches the sun and the rest falls into shade.
+    vec3 normal=normalize(vec3(v*2.+curl*3.4,sqrt(max(.03,1.-r*r))));
+    float lit=max(0.,dot(normal,lamp)*.74+.26);
+    vec3 smoke=soot*(vec3(.34,.38,.48)*(.6+.4*dot(normal,sky))+vec3(3.1,1.78,.92)*lit*lit*(.4+1.1*n));
+    // The outside of a fireball chokes first. Hot gas keeps showing through the gaps.
+    float glow=heat*clamp(.16+body*.58+(n-.5)*2.6,0.,1.3);
+    alpha*=smoothstep(-.05,.5,height);
+    vec3 c=smoke*alpha*(1.-clamp(glow,0.,.9))+fire(glow)*alpha*mix(1.,.3,reduce);
+    gl_FragColor=vec4(c,alpha*(1.-.4*clamp(glow-.6,0.,1.)))*mix(1.,.02,thermal);
+  }
+`
+const STILL = new T.Vector3()
 class Pool {
-  constructor(scene, count, additive, uniforms) {
+  constructor(scene, count, additive, uniforms, blaze) {
     this.cap = count
     this.next = 0
     const g = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry())
@@ -92,11 +180,12 @@ class Pool {
     }
     this.geometry = g
     const m = new T.ShaderMaterial({
-      vertexShader,
-      fragmentShader,
+      vertexShader: blaze ? blazeVertex : vertexShader,
+      fragmentShader: blaze ? blazeFragment : fragmentShader,
       uniforms,
       transparent: true,
       depthWrite: false,
+      premultipliedAlpha: !!blaze,
       blending: additive ? T.AdditiveBlending : T.NormalBlending,
     })
     const mesh = new T.Mesh(g, m)
@@ -126,10 +215,12 @@ export class Particles {
       noiseTex: { value: breakup },
       thermal: { value: 0 },
       reduce: { value: 0 },
+      sun: { value: sun },
     })
     this.fire = new Pool(scene, 1536, true, uniforms)
     this.dust = new Pool(scene, 480, false, uniforms)
     this.gas = new Pool(scene, 16 * 22, false, uniforms)
+    this.fuel = new Pool(scene, 1100, false, uniforms, true)
     this.blast = new T.PointLight(0xff9b40, 0, 11, 1.8)
     scene.add(this.blast)
     this.reset()
@@ -138,8 +229,35 @@ export class Particles {
     this.fire.clear()
     this.dust.clear()
     this.gas.clear()
+    this.fuel.clear()
     this.cloudIds = ''
     this.blast.intensity = 0
+    this.decay = 11
+  }
+  // Heat 1 is flame. `cool` sets how fast it turns to smoke and `soot` how pale that smoke is.
+  puff(p, t, v, life, { heat = 0, cool = 2, soot = 0.07, rise = 1.6, size = 1, grow = 0.5, drag = 2.6 }) {
+    this.fuel.put(p, t, v, life, [heat, cool, soot], rise, size, grow, drag, Math.random() * 0.999)
+  }
+  flame(p, t, v, life, size, heat = 1) {
+    this.fuel.put(p, t, v, life, [heat, 0.9, 0], 1.7, size, -0.1, 2.6, 1 + Math.random() * 0.999)
+  }
+  // Burst of light, gone in a few frames.
+  flash(p, t, size, life) {
+    this.puff(p, t, STILL, life, { heat: 1.9, cool: 1, soot: 0, rise: 0, size, grow: 0 })
+  }
+  flare(p, power, distance, decay) {
+    this.blast.position.copy(p)
+    this.blast.position.y += 0.8
+    this.blast.intensity = power
+    this.blast.distance = distance
+    this.decay = decay
+  }
+  // A burning wreck lights its surroundings unless something brighter is going off.
+  glow(p, power) {
+    if (this.blast.intensity < power) this.flare(p, power, 15, 11)
+  }
+  spark(p, t, v, life, width, length, color = [8, 2.75, 0.34]) {
+    this.fire.put(p, t, v, life, color, 1, 0, width, length, Math.random())
   }
   emit(p, kind, t) {
     const burst = kind === 'blast',
@@ -151,11 +269,7 @@ export class Particles {
           r = random()
         return new T.Vector3(Math.cos(a) * r, random() * 1.45 - 0.22, Math.sin(a) * r)
       }
-    if (burst) {
-      this.blast.position.copy(p)
-      this.blast.position.y += 0.45
-      this.blast.intensity = 112
-    }
+    if (burst) this.flare(p, 112, 11, 11)
     for (let i = 0; i < (burst ? 76 : impact ? 10 : 3); i++) {
       const v = velocity().multiplyScalar((burst ? 18 : impact ? 8 : 3) * (0.28 + random()))
       this.fire.put(
@@ -204,7 +318,7 @@ export class Particles {
     this.uniforms.clock.value = t
     this.uniforms.thermal.value = +thermal
     this.uniforms.reduce.value = reduce ? 1 : 0
-    this.blast.intensity *= reduce ? 0.05 : Math.exp(-dt * 11)
+    this.blast.intensity *= reduce ? 0.05 : Math.exp(-dt * this.decay)
     const clouds = s.items.filter((m) => m.active && [0, 11].includes(m.kind))
     const ids = clouds.map((m) => m.id).join(',')
     if (ids === this.cloudIds) return

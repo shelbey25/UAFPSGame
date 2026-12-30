@@ -607,7 +607,9 @@ kbd {
 #tactical {
   flex-direction: column;
   background: #070c13ee;
-  --mw: min(91vw, 129vh, 1600px);
+  --mw: min(93vw, 118vh, 1600px);
+  overflow-y: auto;
+  justify-content:safe center;
 }
 .maphead,
 .mapbody,
@@ -664,7 +666,10 @@ kbd {
   color: #cdd5e1;
 }
 .mapfoot {
-  margin-top: 2vh;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap: 6px clamp(7px,1vw,22px);
+  margin-top: 1.5vh;
   letter-spacing: 0.1em;
   font-size: clamp(10px, 0.9vw, 14px);
   color: #c0c7d2;
@@ -674,9 +679,9 @@ kbd {
   font-size: 1.4em;
   vertical-align: -0.05em;
 }
-.mapfoot span:last-child {
-  margin-left: auto;
-}
+.mapfoot > * {white-space:nowrap}
+.mapfoot a {color:inherit;text-transform:none;letter-spacing:.01em}
+.maphead,.mapbody,.mapfoot {flex-shrink:0}
 @media (max-aspect-ratio: 6/5) {
   .art {
     background-position: 57% center;
@@ -786,7 +791,7 @@ kbd {
     justify-content: flex-start;
   }
   .mapbody {
-    max-height: 76vh;
+    max-height: none;
   }
   #orders {
     max-height: 76vh;
@@ -1206,6 +1211,40 @@ kbd {
     font-size: 9px;
   }
 }
+#prompt .danger {
+  display: inline-block;
+  padding: 3px 16px;
+  color: #ff9d73;
+  background: #160c0be6;
+  border: 1px solid #ff6a3ca8;
+  animation: blink 0.35s alternate infinite;
+}
+.hull {
+  --ink: #f3f6fa;
+  position: absolute;
+  width: 58px;
+  height: 7px;
+  transform: translate(-50%, -50%);
+  background: #0b131dcc;
+  border: 1px solid #ffffff73;
+}
+.hull:after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  background: var(--ink);
+  transform-origin: left;
+  transform: scaleX(var(--fill));
+}
+.hull.burning {
+  --ink: #ff6a3c;
+  animation: pulse 0.3s alternate infinite;
+}
+@keyframes pulse {
+  to {
+    opacity: 0.45;
+  }
+}
 .supplyMarker {
   position: absolute;
   transform: translate(-50%, -50%);
@@ -1464,8 +1503,123 @@ kbd {
 .slot.cooling i {
   height: 4px;
 }
-#mini {
+.slot.stowed {
+  filter: grayscale(0.8) brightness(0.55);
+}
+#mini,
+#cart {
   bottom: max(16.5vh, 96px);
+}
+/* Seats and body condition while riding in a Joyride. */
+#cart {
+  --ink: #dfecf9;
+  --size: clamp(11px, min(1.14vw, 1.75vh), 19px);
+  right: 2.25vw;
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  padding: 0.75em 1.1em 0.75em 0.8em;
+  font: 700 var(--size) / 1 var(--display);
+  text-transform: uppercase;
+  background: linear-gradient(110deg, #192431e8, #09101ae0);
+  border: 1px solid #b6dcf346;
+  border-right: 4px solid var(--team);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+}
+#cart svg {
+  width: 4.1em;
+  height: 8.3em;
+  overflow: visible;
+}
+#cart .tires {
+  fill: #05080c;
+  stroke: #8494a3;
+}
+#cart .shell {
+  fill: #e9edf1;
+  fill-opacity: 0.16;
+  stroke: #e9f1f8;
+  stroke-width: 1.6;
+}
+#cart .lines {
+  fill: none;
+  stroke: #cfdde88c;
+  stroke-width: 1.4;
+}
+#cart circle {
+  fill: #0a121b;
+  stroke: #c3d3e0a8;
+  stroke-width: 1.4;
+  stroke-dasharray: 2.4 2;
+}
+#cart .mate circle {
+  fill: #8affdb;
+  stroke: none;
+}
+#cart .you circle {
+  fill: var(--team);
+  stroke: #fff;
+  stroke-width: 1.8;
+  stroke-dasharray: none;
+}
+#cart text {
+  font: 700 9.4px Inter;
+  text-anchor: middle;
+  fill: #0c1620;
+  text-shadow: none;
+}
+#cart .you text {
+  fill: #fff;
+}
+#cart div {
+  min-width: 8.6em;
+}
+#cart small {
+  display: block;
+  font-size: 0.94em;
+  letter-spacing: 0.075em;
+  color: #fff;
+}
+#cart strong {
+  display: block;
+  margin: 0.24em 0 0.3em;
+  font: 400 1.86em/1 Anton;
+  letter-spacing: 0.02em;
+}
+#cart aside {
+  position: relative;
+  height: 0.47em;
+  background: #384551;
+  mask: repeating-linear-gradient(90deg, black 0 calc(10% - 2px), transparent calc(10% - 2px) 10%);
+}
+#cart aside:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+  transform-origin: left;
+  transform: scaleX(var(--fill));
+  transition: transform 0.095s linear;
+}
+#cart.low {
+  --ink: #ff7658;
+}
+#cart.low strong {
+  color: #ff9b79;
+}
+#cart p {
+  display: grid;
+  gap: 0.34em;
+  margin: 0.72em 0 0;
+  font-size: 0.86em;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+#cart kbd {
+  min-width: 1.9em;
+  padding: 0.16em 0.3em;
+  font: 700 0.86em/1.16 Inter;
+  text-shadow: none;
 }
 @media (max-width: 1050px) {
   #belt {

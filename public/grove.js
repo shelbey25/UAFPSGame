@@ -1,5 +1,5 @@
 import * as T from './three.module.js'
-import { X, Z, buildings, streets, walks, rng } from './world.js'
+import { rng } from './random.js'
 import { texture } from './materials.js'
 
 // Small twigs and leaves are alpha-tested. Branch and trunk forks are solid mesh.
@@ -58,7 +58,7 @@ function branchTexture() {
 const limb = new T.CylinderGeometry(0.31, 0.51, 1, 7, 1, true)
 const trunk = new T.CylinderGeometry(0.34, 0.54, 1, 15, 3, true)
 const plane = new T.PlaneGeometry(1, 1)
-export function vegetation(scene, quad = null) {
+export function vegetation(scene, quad) {
   const rand = rng(83)
   const crowns = [],
     blades = [],
@@ -106,7 +106,7 @@ export function vegetation(scene, quad = null) {
     }
   }
   function tree(b, x, z, age = 1) {
-    const far = quad ? Math.abs(x) > 195 || z < -245 || z > 60 : Math.abs(x) > X || Math.abs(z) > Z
+    const far = Math.abs(x) > 195 || z < -245 || z > 60
     const height = (6.9 + rand() * 3.85) * age,
       rad = (3.1 + rand() * 1.94) * age,
       tone = oak[Math.floor(rand() * oak.length)]
@@ -238,21 +238,11 @@ export function vegetation(scene, quad = null) {
     partition(crowns, spray, leaves, true, 230)
     const petal = new T.CircleGeometry(0.48, 6)
     partition(litter, petal, new T.MeshBasicMaterial({ side: T.DoubleSide }), false, 48)
-    const invalid = [
-      ...buildings.map((o) => [o.x, o.z, o.w, o.d]),
-      ...streets.map(([x, z, w, d]) => [x, z, w + 4, d + 4]),
-      ...walks,
-    ]
-    for (let i = 0; i < (quad ? 51000 : 34000); i++) {
-      const x = (rand() * 2 - 1) * (quad ? 195 : X - 10),
-        z = (rand() * 2 - 1) * (quad ? 139 : Z - 10) - (quad ? 95 : 0)
-      if (
-        quad
-          ? quad(x, z, 0.12) || x * x + z * z < 96
-          : invalid.some(([a, b, w, d]) => Math.abs(x - a) < w * 0.5 && Math.abs(z - b) < d * 0.5)
-      )
-        continue
-      const h = quad ? 0.053 + rand() * 0.067 : 0.07 + rand() * 0.141
+    for (let i = 0; i < 51000; i++) {
+      const x = (rand() * 2 - 1) * 195,
+        z = (rand() * 2 - 1) * 139 - 95
+      if (quad(x, z, 0.12) || x * x + z * z < 96) continue
+      const h = 0.053 + rand() * 0.067
       blades.push([
         x,
         h * 0.4,

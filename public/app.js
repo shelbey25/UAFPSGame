@@ -1,10 +1,10 @@
-import { hudBar, deployScreen } from './hud.js'
+import { hudBar, cartPanel, deployScreen } from './hud.js'
 import { locker, squadScreen } from './locker.js'
-import { callsigns, SQUAD, loadout, roster, HOLD } from './rules.js'
+import { callsigns, SQUAD, loadout, roster, HOLD, joyride } from './rules.js'
 import { icon } from './icons.js'
 import { mapDraw, orderText } from './map.js'
 import { sound, volume, motor } from './audio.js'
-import { kits, teams, X, Z, RADIUS, LIMIT, DURATION, distance, clamp } from './world.js'
+import { kits, teams, X, Z, minX, minZ, RADIUS, LIMIT, DURATION, distance, clamp, rayWall } from './world.js'
 const $ = (id) => document.getElementById(id)
 const hide = (id, v = true) => ($(id).hidden = v)
 const html = (id, v) => {
@@ -66,10 +66,14 @@ let fallback = false,
   step = 0,
   feed = [],
   notice = '',
-  noticeUntil = 0
-const playing = () =>
-  active && state?.winner === null && !state.units[team].dead && !dialog && $('tactical').hidden
-const aiming = () => playing() && state.units[team].car < 0 && (keys.has('KeyV') || keys.has('Mouse2'))
+  noticeUntil = 0,
+  alarm = 0,
+  replay = 0
+const inMatch = () => active && state?.winner === null && !dialog && $('tactical').hidden
+const playing = () => inMatch() && !state.units[team].dead
+// After a cart takes you out, watch the explosion for a moment before choosing a terminal.
+const watching = () => inMatch() && !!state.units[team].dead && performance.now() < replay
+const aiming = () => playing() && state.units[team].seat !== 0 && (keys.has('KeyV') || keys.has('Mouse2'))
 const send = (m) => {
   if (ws?.readyState === 1) ws.send(JSON.stringify(m))
 }
@@ -158,9 +162,10 @@ const ctrlRows = [
   ['A – E', 'Choose a friendly terminal after death'],
   ['Hold E · 8s', 'Capture at a terminal'],
   ['B / L', 'Friendly terminal · Ammo / loadout'],
-  ['E', 'Enter / exit rover'],
+  ['E', 'Drive or ride in a Joyride / hop out'],
+  ['X', 'Switch Joyride seat · Passengers can shoot'],
   ['M', 'Map and squad orders'],
-  ['G', 'Regroup teammates'],
+  ['G', 'Regroup teammates / call them aboard'],
   ['Tab', 'Scoreboard'],
   ['Esc / P', 'Menu'],
 ]
@@ -438,20 +443,20 @@ $('map').onclick = (e) => {
   if (!active || !state) return
   const rect = $('map').getBoundingClientRect()
   const v = {
-    x: (((e.clientX - rect.left) / rect.width) * 2 - 1) * X,
-    z: (((e.clientY - rect.top) / rect.height) * 2 - 1) * Z,
+    x: minX + ((e.clientX - rect.left) / rect.width) * 2 * X,
+    z: minZ + ((e.clientY - rect.top) / rect.height) * 2 * Z,
   }
   const nearest = (a) => a.sort((a, b) => distance(a, v) - distance(b, v))[0]
   const ally = nearest(state.units.filter((u) => u.team === team && u.id >= 2 && !u.dead))
   if (['attack', 'defend'].includes(selectedOrder)) {
     const z = nearest([...state.zones])
-    if (distance(z, v) > RADIUS) {
+    if (distance(z, v) > Math.max(RADIUS, (20 * X) / rect.width)) {
       toast('Select a terminal on the map')
       return
     }
     order(selectedOrder, { zone: z.id })
     selectedOrder = 'move'
-  } else if (ally && distance(ally, v) < Math.max(2.3, 3000 / rect.width) && !e.shiftKey) {
+  } else if (ally && distance(ally, v) < Math.max(4, 10500 / rect.width) && !e.shiftKey) {
     group = ally.slot
     selectedOrder = 'move'
   } else {
@@ -644,9 +649,11 @@ window.onkeydown = (e) => {
   if (/^Digit[123]$/.test(k)) send({ type: 'weapon', id: +k[5] - 1 })
   if (k === 'KeyR') send({ type: 'reload' })
   if (k === 'KeyE' && !state.terminal) send({ type: 'car' })
+  const riding = state.units[team].car >= 0
+  if (k === 'KeyX' && riding) send({ type: 'seat' })
   if (k === 'KeyG') {
     send({ type: 'order', group: SQUAD, mode: 'follow' })
-    note('Team regrouping')
+    note(riding ? 'Squad called to your Joyride' : 'Team regrouping')
   }
   sendInput()
 }
@@ -745,6 +752,7 @@ function connect() {
         selectedOrder = 'move'
         feed = []
         notice = ''
+        replay = 0
         clearInput()
         renderer?.reset()
         hide('modal')
@@ -813,15 +821,27 @@ function scores(s) {
 }
 function update(m) {
   const prev = state?.units[team],
-    me = m.units[team]
-  if (!prev || (prev.dead && !me.dead) || prev.car !== me.car || me.car >= 0) {
+    me = m.units[team],
+    cart = m.cars[me.car],
+    driving = me.seat === 0
+  // The driver looks where the cart is pointing. Everyone else aims freely.
+  if (!prev || (prev.dead && !me.dead) || driving || prev.seat === 0) {
     yaw = me.yaw
     pitch = me.pitch
   }
   state = m
+  if (cart && prev && (prev.car !== me.car || prev.seat !== me.seat)) {
+    const chauffeur = m.units[cart.seats[0]]
+    note(
+      driving
+        ? 'You have the wheel'
+        : joyride.seats[me.seat].name + (chauffeur ? ' · ' + nameOf(chauffeur.id) + ' is driving' : ''),
+    )
+    sound('seat')
+  }
   if (prev?.dead && !me.dead) {
     note('Redeployed · Full magazines', 2)
-    renderer?.reset()
+    renderer?.reset(false)
     if (document.hasFocus()) lock()
   }
   if (dialog === 'refit' && (!m.terminal || m.zones.find((z) => z.id === m.terminal)?.owner !== team)) {
@@ -847,11 +867,16 @@ function update(m) {
     if (!prev?.dead) {
       unlock()
       hide('tactical')
+      const blast = m.fx.find((f) => f.type === 'boom' && distance(f, me) < 10)
+      if (blast && renderer && m.fx.some((f) => f.id === team && f.how === 'Joyride blast')) {
+        replay = lastState + 2600
+        renderer.spectate(blast)
+      }
     }
-    deployScreen(m, team)
+    if (!watching()) deployScreen(m, team)
   } else hide('deployment')
   for (const f of m.fx) {
-    if (playing() && !document.hidden) renderer?.event(f, m, team)
+    if ((playing() || watching()) && !document.hidden) renderer?.event(f, m, team)
     if (f.type === 'full' && f.id === team) note('Ammo already full')
     if (f.id === team && ['supplied', 'equipped', 'pickup'].includes(f.type)) {
       note(
@@ -870,6 +895,26 @@ function update(m) {
         d = distance(u, me),
         pan = clamp(((u.x - me.x) * Math.cos(yaw) + (u.z - me.z) * Math.sin(yaw)) / (d || 1), -1, 1)
       sound(u.weapon === 1 ? 'sniper' : 'shot', f.id === team ? 1 : 0.46 / (1 + d * 0.11), pan)
+      if (f.car !== undefined && f.id === team)
+        $('hit').animate([{ opacity: 0.6 }, { opacity: 0 }], { duration: 190 })
+      if (f.car !== undefined && (f.id === team || f.car === me.car))
+        sound('metal', f.id === team ? 1 : 1.6, pan)
+    }
+    if (f.type === 'boom') {
+      const d = distance(f, me),
+        pan = clamp(((f.x - me.x) * Math.cos(yaw) + (f.z - me.z) * Math.sin(yaw)) / (d || 1), -1, 1)
+      sound('boom', Math.max(0.09, 1.1 / (1 + d * 0.035)), pan * 0.7)
+      feed.unshift({
+        html:
+          '<span class="' +
+          teamColor(m.units[f.by].team) +
+          '">' +
+          nameOf(f.by) +
+          '</span>  blew up  <span>Joyride ' +
+          joyride.numbers[f.car] +
+          '</span>',
+        until: lastState + 4800,
+      })
     }
     if (f.type === 'flash') sound('flash', 1 / (1 + distance(me, f) * 0.1))
     if (f.type === 'reload' && f.id === team) sound('reload')
@@ -918,7 +963,25 @@ function update(m) {
   const info = m.me,
     car = me.car >= 0,
     ads = aiming(),
-    near = me.y <= 1.2 && m.cars.some((v) => v.driver < 0 && distance(me, v) < 5)
+    burning = cart?.hp <= joyride.burn
+  const side = (c) => m.units[c.seats.find((id) => id >= 0)]?.team ?? -1
+  const near = m.cars
+    .filter(
+      (c) =>
+        me.y <= 1.2 &&
+        !c.wreck &&
+        distance(me, c) < 5 &&
+        c.seats.includes(-1) &&
+        [-1, team].includes(side(c)),
+    )
+    .sort((a, b) => distance(a, me) - distance(b, me))[0]
+  const lift = !near
+    ? ''
+    : near.hp <= joyride.burn
+      ? 'Joyride on fire · Stand clear'
+      : near.seats[0] < 0
+        ? '[E] Drive Joyride'
+        : '[E] Ride along'
   const cap = m.zones.find((z) => distance(z, me) < RADIUS)
   html(
     'score',
@@ -945,6 +1008,7 @@ function update(m) {
       ' PTS</small>',
   )
   hudBar(me, info)
+  cartPanel(m, team)
   let status = ''
   if (cap && !car) {
     const at = m.terminal === cap.id
@@ -973,16 +1037,28 @@ function update(m) {
       ? ''
       : [
           status,
-          car ? '[E] Exit rover' : near && !ads && !m.terminal ? '[E] Drive rover' : '',
-          info.reload
-            ? 'Reloading'
-            : !info.ammo[me.weapon]
-              ? info.reserve[me.weapon]
-                ? '[R] Reload'
-                : 'Empty · Find ammo or a friendly terminal'
-              : '',
+          burning
+            ? '<b class="danger">On fire · [E] Bail out · ' +
+              Math.ceil((cart.hp / joyride.burn) * joyride.fuse) +
+              's</b>'
+            : car
+              ? cart.seats[0] < 0
+                ? 'No driver · [X] Switch seat'
+                : ''
+              : ads || m.terminal
+                ? ''
+                : lift,
+          driving
+            ? ''
+            : info.reload
+              ? 'Reloading'
+              : !info.ammo[me.weapon]
+                ? info.reserve[me.weapon]
+                  ? '[R] Reload'
+                  : 'Empty · Find ammo or a friendly terminal'
+                : '',
           info.rooted ? 'Snared' : info.slow ? 'Slowed' : info.jam ? 'Equipment disabled' : '',
-          !document.pointerLockElement && !car && !ads
+          !document.pointerLockElement && !driving && !ads
             ? fallback
               ? 'Drag to aim · Click to fire'
               : 'Click to capture mouse'
@@ -994,11 +1070,15 @@ function update(m) {
   html('banner', m.time < 0 ? teams[team] + '  /  ' + Math.ceil(-m.time) : '')
   $('flash').style.opacity = Math.min(info.flash, 1) * (settings.reduce ? 0.3 : 1)
   showAim(ads)
-  hide('aim', car || !!me.dead)
+  hide('aim', driving || !!me.dead)
   motor(car && playing() ? me.speed : null)
   if (me.speed > 1 && !me.dead && !car && lastState > step) {
     sound('step')
     step = lastState + Math.max(250, 520 - me.speed * 30)
+  }
+  if (burning && playing() && lastState > alarm) {
+    sound('alarm')
+    alarm = lastState + 480
   }
 }
 function labels(ads) {
@@ -1007,7 +1087,7 @@ function labels(ads) {
   const seen = []
   for (const z of [...state.zones].sort((a, b) => distance(a, me) - distance(b, me))) {
     const d = Math.round(distance(z, me))
-    if (d > 126 || (ads && d > 42)) continue
+    if (d > 625 || (ads && d > 95)) continue
     const p = renderer.project(z.x, 5.9, z.z)
     if (!p || seen.some((q) => Math.abs(p[0] - q[0]) < 52 && Math.abs(p[1] - q[1]) < 52)) continue
     seen.push(p)
@@ -1040,9 +1120,27 @@ function labels(ads) {
       if (p) points.push('<div class="scanMarker" style="left:' + p[0] + 'px;top:' + p[1] + 'px"></div>')
       continue
     }
-    if (distance(u, me) > 55) continue
-    const p = renderer.project(u.x, u.y + 2.16, u.z)
+    if (distance(u, me) > 55 || (u.car >= 0 && u.car === me.car)) continue
+    const p = renderer.project(u.x, u.y + (u.car >= 0 ? 2.45 : 2.16), u.z)
     if (p) points.push('<div class="friendly" style="left:' + p[0] + 'px;top:' + p[1] + 'px">⌄</div>')
+  }
+  // Damaged carts in plain view show how much more they can take.
+  for (const c of state.cars) {
+    if (c.wreck || c.hp >= joyride.hp || c.id === me.car || distance(c, me) > 75) continue
+    if (rayWall(me.x, 1.7, me.z, c.x - me.x, 0, c.z - me.z, 1) < 1) continue
+    const p = renderer.project(c.x, 2.62, c.z)
+    if (p)
+      points.push(
+        '<div class="hull' +
+          (c.hp <= joyride.burn ? ' burning' : '') +
+          '" style="left:' +
+          p[0] +
+          'px;top:' +
+          p[1] +
+          'px;--fill:' +
+          (c.hp / joyride.hp).toFixed(2) +
+          '"></div>',
+      )
   }
   html('inworld', points.join(''))
 }
@@ -1050,11 +1148,15 @@ function frame(now) {
   requestAnimationFrame(frame)
   const dt = Math.min(0.075, (now - lastFrame) * 0.001)
   lastFrame = now
-  if (!renderer || !playing()) return
+  const live = playing()
+  if (!renderer || !(live || watching())) return
   const i = input()
   renderer.draw(state, team, i, settings, dt, (now - lastState) * 0.001)
+  // A passenger's view swings with the cart, but holds steady on target while aiming or firing.
+  if (state.units[team].seat > 0 && !i.aim && !firing) yaw = (yaw + renderer.swing) % (Math.PI * 2)
   mapDraw($('radar'), state, team, yaw, true)
   html('notice', now < noticeUntil ? notice : '')
-  labels(i.aim)
+  if (live) labels(i.aim)
+  else html('inworld', '')
 }
 requestAnimationFrame(frame)

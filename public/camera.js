@@ -113,7 +113,8 @@ const finish =
     return col*.125;
   }
   uniform bool showWeapon;
-  uniform vec3 flare;
+  uniform vec3 flare, front;
+  uniform vec4 shock;
   uniform float fringe, heat, blur, grain;
   uniform mat4 previousVP, actorVP;
   vec3 grade(vec3 c){
@@ -124,15 +125,21 @@ const finish =
     return max(vec3(.0),graded+vec3(.002,.003,.005)*(1.-smoothstep(.0,.14,lum)));
   }
   float shadows(vec3 world){
-    vec3 p=(actorVP*vec4(world,1.)).xyz*.5+.5;
+    // Look up from just off the surface, so pale panels at a grazing angle do not shadow themselves.
+    vec3 face=normalize(cross(dFdx(world),dFdy(world)));
+    vec3 lifted=world+face*sign(dot(face,eye-world))*.11;
+    vec3 p=(actorVP*vec4(lifted,1.)).xyz*.5+.5;
     if(any(lessThan(p,vec3(.002)))||any(greaterThan(p,vec3(.998))))return 1.;
+    // Weight four comparisons by distance for an even edge instead of steps.
+    vec2 cell=p.xy*2048.-.5,f=fract(cell);
     float shadow=0.;
-    for(int i=0;i<9;i++){
-      vec2 offset=(vec2(i%3,i/3)-1.)/1024.;
-      shadow+=step(texture2D(actorDepth,p.xy+offset).r+.0013,p.z);
+    for(int i=0;i<4;i++){
+      vec2 corner=vec2(i%2,i/2);
+      vec2 w=mix(1.-f,f,corner);
+      shadow+=w.x*w.y*step(texture2D(actorDepth,(floor(cell)+corner+.5)/2048.).r+.0013,p.z);
     }
     float direct=visibility((shadowVP*vec4(world,1.)).xyz);
-    return 1.-shadow*(.21+.46*direct)/9.;
+    return 1.-shadow*(.184+.5*direct);
   }
   // Paired horizon taps cancel the local slope on flat ground.
   float contact(vec3 pos){
@@ -193,8 +200,18 @@ const finish =
     }
     return heat>.5?c:antialias(c);
   }
+  // The pressure front of an explosion bends the light around the rim of a growing sphere.
+  vec2 ripple(){
+    if(front.z<=0.)return vec2(0.);
+    vec3 ray=normalize(reconstruct(screen,1.)-eye),to=shock.xyz-eye;
+    float along=max(0.,dot(to,ray));
+    float gap=(length(to-ray*along)-shock.w)/(.35+.09*shock.w);
+    float behind=smoothstep(along-3.,along,distance(reconstruct(screen,texture2D(zBuffer,screen).r),eye));
+    vec2 away=(screen-front.xy)/pixel;
+    return away/max(1.,length(away))*pixel*front.z*exp(-gap*gap)*behind;
+  }
   void main(){
-    vec2 p=screen-.5;
+    vec2 p=screen-ripple()-.5;
     float r=dot(p,p);
     v=.5+p*(1.+barrel*(r-.50));
     vec2 iris=p*vec2(pixel.y/pixel.x,1.);
@@ -303,7 +320,7 @@ export class Optics {
       this.view.resolveDepthBuffer = false
     }
     this.dynamic = buffer(T.UnsignedByteType, true)
-    this.dynamic.setSize(1024, 1024)
+    this.dynamic.setSize(2048, 2048)
     this.sunCamera = new T.OrthographicCamera(-42, 42, 23, -23, 0.2, 149)
     this.sunCamera.layers.set(2)
     this.depth = new T.MeshDepthMaterial()
@@ -328,6 +345,8 @@ export class Optics {
       time: 0,
       fog: 1,
       flare: new T.Vector3(),
+      shock: new T.Vector4(),
+      front: new T.Vector3(),
       fringe: 0,
       heat: 0,
       blur: 0,
@@ -361,11 +380,16 @@ export class Optics {
     this.quad.frustumCulled = false
     this.post = new T.Scene()
     this.post.add(this.quad)
+    this.burst = -9
     this.reset()
   }
   reset() {
     this.cut = true
     this.lastEye = new T.Vector3(10000, 0, 0)
+  }
+  blast(p, time) {
+    this.uniforms.shock.value.set(p.x, p.y, p.z, 0)
+    this.burst = time
   }
   resize(w, h) {
     if (w === this.scene.width && h === this.scene.height) return false
@@ -419,6 +443,15 @@ export class Optics {
     u.clarity.value = settings.quality === 1 ? 0.18 : 0.53
     u.grain.value = (time * 17) % 64
     u.fog.value = settings.fog ?? 1
+    const spread = (time - this.burst) / 0.7,
+      wave = u.shock.value
+    u.front.value.z = 0
+    if (spread < 1 && !settings.reduce) {
+      wave.w = 26 * (1 - (1 - spread) ** 2)
+      const at = new T.Vector3(wave.x, wave.y, wave.z).project(c)
+      if (at.z < 1)
+        u.front.value.set(0.5 + at.x / 2, 0.5 + at.y / 2, 0.034 * this.scene.height * (1 - spread) ** 1.5)
+    }
     const cut = this.cut || this.lastEye.distanceToSquared(c.position) > 5 || dt > 0.07
     u.blur.value = cut || ads ? 0 : (settings.blur ?? 0.42) * Math.min(1, 0.01667 / Math.max(0.001, dt))
     u.resetEye.value = this.cut ? 1 : 0

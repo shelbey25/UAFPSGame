@@ -1,15 +1,8 @@
 import * as T from './three.module.js'
 import { Optics } from './camera.js'
 import { campusMaterials, lightCampus, assetTasks } from './materials.js'
-import { landmarkObstacles } from './walking-plan.js'
-import { district } from './district.js'
-import { special } from './special.js'
-import { paving } from './paving.js'
-import { streetFurniture } from './streetscape.js'
-import { architecture } from './architecture.js'
+import { landscape, entryLighting } from './landscape.js'
 import { createCrowd } from './crowd.js'
-import { grounds } from './grounds.js'
-import { monuments } from './monuments.js'
 import { BodyCam } from './bodycam.js'
 import { chimeClock } from './audio.js'
 const tick = () => new Promise((done) => setTimeout(done, 10))
@@ -27,18 +20,14 @@ export async function makeTour(canvas, progress = () => {}) {
   const optics = new Optics(renderer, light)
   progress(0.12, 'Laying out the Quad')
   await tick()
-  const paved = paving(scene, mat, data)
-  const landmarks = special(scene, mat, data.buildings)
-  const plan = district(data, landmarks.ids, landmarks.entries)
-  plan.block(streetFurniture(scene, mat, data))
-  plan.block(monuments(scene, mat, data))
-  plan.block(landmarkObstacles(plan))
-  progress(0.28, 'Raising the landmarks')
-  await tick()
-  const illuminate = architecture(scene, mat, data, plan)
-  progress(0.46, 'Planting the oaks')
-  await tick()
-  const breeze = grounds(scene, mat, data, plan, paved)
+  const stages = landscape(scene, mat, data)
+  let result = stages.next()
+  while (!result.done) {
+    progress(...result.value)
+    await tick()
+    result = stages.next()
+  }
+  const { plan, paved, illuminate, breeze } = result.value
   progress(0.62, 'Preparing campus life')
   await tick()
   const crowd = createCrowd(scene, data.paths, {
@@ -115,11 +104,7 @@ export async function makeTour(canvas, progress = () => {}) {
     light.dome.position.copy(camera.position)
     light.sunlight(camera.position, time)
     illuminate(camera.position)
-    const hall = plan.entrance(p.x, p.z) || plan.entrance(p.x, p.z, 6)
-    if (hall) {
-      optics.uniforms.entry.value.set(hall.x, hall.z, Math.sin(hall.yaw), Math.cos(hall.yaw))
-      optics.uniforms.jamb.value.set(hall.rise || 0, hall.width * 0.5, hall.depth)
-    } else optics.uniforms.jamb.value.y = 0
+    entryLighting(plan, camera.position, optics.uniforms)
     breeze(time, camera.position, renderer.shadowMap.needsUpdate)
     crowd.group.visible = settings.crowd
     if (settings.crowd) crowd.update(dt, camera)

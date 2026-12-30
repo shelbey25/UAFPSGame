@@ -1,7 +1,7 @@
 import * as T from './three.module.js'
 import { Batch } from './batch.js'
 import { vegetation } from './grove.js'
-import { rng } from './world.js'
+import { rng } from './random.js'
 import { texture } from './materials.js'
 import { at } from './district.js'
 

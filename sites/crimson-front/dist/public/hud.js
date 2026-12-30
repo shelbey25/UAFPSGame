@@ -1,0 +1,176 @@
+import { icon, weaponIcon } from './icons.js'
+import { gadget, REDEPLOY } from './rules.js'
+import { kits, mods, teams, zones, X, Z } from './world.js'
+import { mapDraw } from './map.js'
+
+const get = (id) => document.getElementById(id)
+const text = (el, value) => {
+  if (el.textContent !== String(value)) el.textContent = value
+}
+const colors = ['#ff435c', '#48bbff']
+
+// Small vector silhouettes, with negative space for the details at HUD scale.
+const canister = 'M14 9h12l4 5v17l-4 5H14l-4-5V14z M15 9V4h12l6 4v7 M10 16h20 M10 29h20'
+const mine = 'M4 25l5-7h22l5 7v5l-5 3H9l-5-3z M4 25h32 M12 18v-4h16v4 M10 29h2m5 0h6m5 0h2'
+const paths = [
+  canister + ' M15 25c3-6 6 4 10-3 M15 21c3-6 6 4 10-3',
+  canister + ' M22 17l-6 6h5l-3 5 7-7h-6z',
+  'M22 3L10 23h9l-2 14 13-21h-9z M7 14c-7 7-4 14 5 16 M33 26c7-7 4-14-5-16',
+  mine + ' M13 9q7-6 14 0 M17 12q3-3 6 0',
+  'M3 27v-4a17 17 0 1 1 34 0v4c-6 6-28 6-34 0z M3 27q17-7 34 0M11 24q1-13 9-18 8 5 9 18 M7 13q13 6 26 0',
+  'M20 20L33 7 M34 14a15 15 0 1 1-8-8 M28 19a8 8 0 1 1-7-7 M19 20h2 M20 1v6m0 26v6M1 20h6m26 0h6',
+  canister + ' M20 19v8m-4-4h8',
+  'M20 3v34 M5 11l30 18 M5 29l30-18 M15 7l5 5 5-5M15 33l5-5 5 5M6 17l7-1-2-7M34 23l-7 1 2 7 M6 23l7 1-2 7M34 17l-7-1 2-7',
+  'M8 6h24v28H8z M14 6V2m6 4V2m6 4V2M14 34v4m6-4v4m6-4v4M3 14h5m-5 6h5m-5 6h5m24-12h5m-5 6h5m-5 6h5 M13 21h4l3-9 3 16 2-7h3',
+  'M16 10V5h11l6 5v10 M14 10h12l5 7v12l-6 7H15l-6-7V17z M10 18h20M10 24h20M10 30h20M17 11l-1 19m7-19 1 19',
+  'M3 29h34v5H3z M5 29l4-19 4 19 M15 29l5-24 5 24 M27 29l4-19 4 19',
+  mine + ' M18 12q-5-3 0-8m6 8q6-3 0-8',
+  'M2 12l11-5 14 0 11 5v21l-11-4H13L2 33z M13 7v22 M27 7v22 M6 17l4-2m6 0h8m6 0 4 2',
+  'M6 9l5 6 2-8 5 8m4 0 5-8 2 8 5-6 M4 10c0 22 32 22 32 0 M20 20v13 M6 33h28 M12 27l-2 6m18-6 2 6',
+  'M7 29h26l-4-6v-8a9 9 0 0 0-18 0v8z M16 33q4 6 8 0 M6 7Q1 12 4 19 M34 7q5 5 2 12 M20 12v6m0 4v1',
+]
+function graphic(id) {
+  return `<svg class="itemArt" aria-hidden="true" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[id]}"/></svg>`
+}
+const meter = (element, fraction) => element.style.setProperty('--fill', Math.min(1, Math.max(0, fraction)))
+let signature = ''
+function buildBar(me, info) {
+  const slots = kits.map(
+    (k, i) => `<div class="slot weapon" data-gun="${i}">
+      <kbd>${i + 1}</kbd><b></b>${weaponIcon(i)}<small>${k.name}</small><i></i></div>`,
+  )
+  const gear = info.gear.map(
+    (id, i) => `<div class="slot utility" style="--ink:${gadget[id].color}" data-item="${id}">
+      <kbd>${'QFZ'[i]}</kbd><b></b>${graphic(id)}<small>${gadget[id].name}</small><i></i></div>`,
+  )
+  get('equipment').innerHTML = slots.join('') + gear.join('')
+  get('vitals').innerHTML =
+    `<small><i></i>${teams[me.team]} lead</small><div><b>+</b><strong></strong><em> / 100</em></div><aside></aside>`
+  get('ammo').innerHTML = `<small></small><div><strong></strong><em></em></div><aside></aside>`
+}
+export function hudBar(me, info) {
+  const key = [me.team, ...info.gear].join('/')
+  if (key !== signature) {
+    buildBar(me, info)
+    signature = key
+  }
+  const driving = me.car >= 0
+  const bar = get('belt'),
+    kit = get('equipment'),
+    hp = get('vitals'),
+    ammo = get('ammo')
+  bar.style.setProperty('--team', colors[me.team])
+  kit.hidden = driving
+  text(hp.querySelector('strong'), me.hp)
+  hp.classList.toggle('low', me.hp <= 30)
+  meter(hp, me.hp / 100)
+  const w = me.weapon,
+    loaded = info.ammo[w]
+  text(ammo.querySelector('strong'), driving ? Math.round(me.speed * 3.6) : loaded)
+  text(ammo.querySelector('em'), driving ? ' KM/H' : ' / ' + info.reserve[w])
+  text(
+    ammo.querySelector('small'),
+    driving
+      ? 'Rover · Space to brake'
+      : info.reload
+        ? 'Reloading'
+        : kits[w].name + '  /  ' + mods[info.mod] + '  ·  V Aim',
+  )
+  ammo.classList.toggle('low', !driving && !info.reload && loaded <= kits[w].mag * 0.2)
+  meter(ammo, driving ? me.speed / 29 : info.reload ? 1 - info.reload / info.total : loaded / kits[w].mag)
+  if (driving) return
+  for (const [i, slot] of [...kit.children].entries()) {
+    const gun = i < 3
+    slot.classList.toggle('current', gun && w === i)
+    if (gun) {
+      const n = info.ammo[i]
+      text(slot.querySelector('b'), n)
+      slot.classList.toggle('empty', !n && !info.reserve[i])
+      meter(slot, i === w && info.reload ? 1 - info.reload / info.total : n / kits[i].mag)
+    } else {
+      const left = Math.max(info.cool[i - 3], info.jam)
+      slot.classList.toggle('cooling', left > 0)
+      text(slot.querySelector('b'), left > 0 ? Math.ceil(left) + 's' : '')
+      meter(slot, 1 - left / gadget[info.gear[i - 3]].cd)
+    }
+  }
+}
+
+const panel = get('deployment')
+const locations = zones.map((z, i) => {
+  const option = document.createElement('button'),
+    pin = document.createElement('button')
+  option.dataset.deploy = pin.dataset.deploy = z.id
+  option.innerHTML = `<kbd>${z.id}</kbd><span>${z.name}<small></small></span>${icon('arrows')}`
+  pin.innerHTML = '<span>' + z.id + '</span>'
+  pin.setAttribute('aria-label', 'Deploy at ' + z.name)
+  pin.style.left = (0.5 + z.x / (X * 2)) * 100 + '%'
+  pin.style.top = (0.5 + z.z / (Z * 2)) * 100 + '%'
+  get('destinations').append(option)
+  get('locations').append(pin)
+  return { option, pin }
+})
+let lastChoice = null,
+  lost = null
+export function deployScreen(s, team) {
+  const me = s.units[team],
+    chosen = s.me.deploy
+  if (panel.hidden) {
+    lost = lastChoice = null
+    panel.hidden = false
+  }
+  if (lastChoice && !chosen) lost = lastChoice
+  if (chosen) lost = null
+  lastChoice = chosen
+  const ready = me.dead <= 0.001,
+    owned = s.zones.filter((z) => z.owner === team)
+  panel.style.setProperty('--team', colors[team])
+  meter(panel, 1 - me.dead / REDEPLOY)
+  text(get('deployTeam'), teams[team] + '  /  ' + owned.length + ' of 5 terminals')
+  text(get('deployClock'), ready ? 'Ready' : me.dead.toFixed(1) + 's')
+  text(
+    get('deployTitle'),
+    chosen
+      ? 'Deploying at ' + s.zones.find((z) => z.id === chosen).name
+      : owned.length
+        ? 'Choose a terminal'
+        : 'Awaiting capture',
+  )
+  text(
+    get('deployHint'),
+    !owned.length
+      ? 'Your team must capture a terminal before you can return.'
+      : chosen
+        ? 'Select another terminal to change your destination.'
+        : (lost ? 'Terminal ' + lost + ' was lost. ' : '') +
+          'Click a friendly terminal or press its letter key.',
+  )
+  text(
+    get('deployBonus'),
+    'Full magazines   /   +' + me.deaths + ' spare ' + (me.deaths === 1 ? 'mag' : 'mags') + ' per weapon',
+  )
+  mapDraw(get('deployMap'), s, team, 0, false, 4, true)
+  locations.forEach(({ option, pin }, i) => {
+    const z = s.zones[i],
+      available = z.owner === team,
+      on = z.id === chosen
+    for (const button of [option, pin]) {
+      button.disabled = !available
+      button.setAttribute('aria-pressed', String(on))
+    }
+    pin.hidden = !available
+    text(
+      option.querySelector('small'),
+      available
+        ? on
+          ? 'Selected'
+          : z.user >= 0 || z.contested
+            ? 'Contested'
+            : 'Available'
+        : z.owner < 0
+          ? 'Neutral'
+          : 'Enemy controlled',
+    )
+    option.classList.toggle('danger', available && (z.user >= 0 || z.contested))
+  })
+}

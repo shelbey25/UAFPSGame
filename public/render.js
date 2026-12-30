@@ -1,24 +1,15 @@
 import { BodyCam } from './bodycam.js'
 import { chimeClock } from './audio.js'
 import { Devices } from './devices.js'
-import { SQUAD, barrierBox } from './rules.js'
+import { SQUAD, barrierBox, joyride } from './rules.js'
 import * as T from './three.module.js'
 import { buildCampus, Batch } from './campus.js'
 import { texture, assetTasks } from './materials.js'
 import { Optics } from './camera.js'
 import { Particles } from './particles.js'
-import { firearm, operator, rover, palette } from './models.js'
-import {
-  landmarks,
-  distance,
-  rayWall,
-  clamp,
-  stepFoot,
-  groundAt,
-  carCover,
-  carPads,
-  separateCars,
-} from './world.js'
+import { Fleet } from './fleet.js'
+import { firearm, operator, palette } from './models.js'
+import { landmarks, groundAt, distance, rayWall, clamp, stepFoot, carHit, separateCars } from './world.js'
 
 const vec = (...a) => new T.Vector3(...a)
 const mix = T.MathUtils.lerp
@@ -32,7 +23,7 @@ export class Renderer {
     this.r.toneMapping = T.ACESFilmicToneMapping
     this.r.toneMappingExposure = 1.05
     const scene = (this.scene = new T.Scene())
-    this.camera = new T.PerspectiveCamera(72, 1, 0.047, 720)
+    this.camera = new T.PerspectiveCamera(72, 1, 0.085, 1350)
     this.arena = buildCampus(scene, this.r)
     this.optics = new Optics(this.r, this.arena)
     this.particles = new Particles(scene)
@@ -101,29 +92,21 @@ export class Renderer {
       base.scale.set(1.25, 1.2, 1)
       root.add(base)
       scene.add(root)
-      return { root, levels, base }
+      return { root, levels, base, look: 0 }
     })
-    const car = rover()
-    this.cars = Array.from({ length: carPads.length }, () => {
-      const v = car.root.clone()
-      v.traverse((o) => {
-        if (o.isMesh) o.layers.enable(2)
-      })
-      v.wheels = v.children.slice(2, 6)
-      const base = disc.clone()
-      base.scale.set(4.9, 6.8, 1)
-      v.add(base)
-      scene.add(v)
-      return v
-    })
+    this.fleet = new Fleet(scene, this.particles, disc)
     this.devices = new Devices(scene)
     this.ready = Promise.all(assetTasks).then(() => {
       this.vm.environment = scene.environment
       this.vm.environmentIntensity = 0.94
       this.r.shadowMap.needsUpdate = true
+      this.fleet.rehearse(() =>
+        this.optics.render(scene, this.camera, this.vm, this.vcam, {}, 0, 0, false, false),
+      )
     })
     this.shells = []
     this.rays = []
+    this.swing = 0
     this.t = 0
     this.ads = 0
     this.kick = 0
@@ -176,13 +159,17 @@ export class Renderer {
       this.rays.push(ray)
     }
   }
-  reset() {
-    this.pos = null
+  reset(fresh = true) {
+    this.pos = this.witness = null
     this.body.reset()
     this.ads = this.kick = 0
     this.flash.intensity = 0
     this.optics.reset()
-    this.particles.reset()
+    // Wrecks keep burning through a redeployment.
+    if (fresh) {
+      this.particles.reset()
+      this.fleet.reset()
+    }
     this.devices.reset()
     for (const p of [...this.rays, ...this.shells]) {
       p.life = 0
@@ -221,10 +208,16 @@ export class Renderer {
         shell.visible = true
         shell.life = 1.55
       }
+    } else if (f.type === 'boom') {
+      this.fleet.boom(f, this.t)
+      this.optics.blast(vec(f.x, 1.2, f.z), this.t)
     } else if (f.type === 'flash' || f.type === 'trap')
       this.particles.emit(vec(f.x, f.y, f.z), 'blast', this.t)
     else if (['emp', 'wave', 'field'].includes(f.type)) this.devices.pulse(f)
     else if (f.type === 'damage') this.particles.emit(vec(f.x, f.y + 1.17, f.z), 'hit', this.t)
+  }
+  spectate(f) {
+    this.witness = { x: f.x, z: f.z, yaw: 0.6 - this.fleet.carts[f.car].yaw }
   }
   project(x, y, z) {
     const p = vec(x, y, z).project(this.camera)
@@ -266,11 +259,45 @@ export class Renderer {
       }
     this.devices.update(s, this.t)
   }
+  // Seat a rider on the bench. The hips follow the cart while the upper body turns to aim.
+  sit(person, u, cart, { body, legs, knees }, k) {
+    const { root } = person,
+      seat = joyride.seats[u.seat],
+      hips = 0.905
+    cart.body.localToWorld(root.position.set(seat.x, -0.035, -seat.z - 0.06))
+    cart.body.getWorldQuaternion(root.quaternion)
+    person.look = u.seat ? angle(person.look, cart.yaw - u.yaw, k) : cart.steer * -0.09
+    body.rotation.set(u.seat ? clamp(u.pitch, -0.5, 0.6) * 0.8 : -0.05, person.look, 0, 'YXZ')
+    body.position.set(0, hips, 0).sub(vec(0, hips, 0).applyEuler(body.rotation))
+    for (let i = 0; i < 2; i++) {
+      legs[i].position.y = hips
+      legs[i].rotation.x = 1.44
+      knees[i].rotation.x = -1.38
+    }
+  }
+  // Watch the blast that took you out from outside, circling slowly on the side with the most room.
+  watch(c) {
+    const w = this.witness,
+      ray = (a) => rayWall(w.x, 1.8, w.z, Math.sin(a), 0.24, Math.cos(a), 11, 0.4)
+    if (w.turn === undefined) {
+      const sides = Array.from(
+        { length: 12 },
+        (_, i) => w.yaw + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI) / 6,
+      )
+      w.turn = sides.find((a) => ray(a) > 10.5) ?? sides.reduce((a, b) => (ray(b) > ray(a) ? b : a))
+      w.start = this.t
+    }
+    const a = w.turn + (this.t - w.start) * 0.13,
+      dist = Math.max(3, ray(a) - 0.6)
+    c.position.set(w.x + Math.sin(a) * dist, 1.8 + dist * 0.24, w.z + Math.cos(a) * dist)
+    return { yaw: -a, pitch: -Math.atan2(c.position.y - 2.1, dist) }
+  }
   draw(s, team, input, settings, dt, age) {
     const time = (this.t += dt),
       me = s.units[team],
       info = s.me,
-      driving = me.car >= 0
+      riding = me.car >= 0,
+      driving = me.seat === 0
     const walls = s.items.filter((i) => i.kind === 12).map(barrierBox)
     const c = this.camera
     const scale =
@@ -286,27 +313,40 @@ export class Renderer {
       scoped = zoom && me.weapon === 1
     this.ads = mix(this.ads, +zoom, 1 - Math.exp(-dt * 19))
     const thermal = zoom && info.mod === 1
+    this.fleet.update(s.cars, c.position, time, dt, s.time > 0 ? age : 0, scoped ? 110 : 26, me.car)
+    const lift = this.fleet.carts[me.car]
+    this.swing = lift && this.lift === lift ? angle(0, lift.yaw - this.bearing, 1) : 0
+    this.lift = lift
+    this.bearing = lift?.yaw
     for (const u of s.units) {
-      const { root, levels, base } = this.people[u.id]
-      const hidden = u.id === team || u.car >= 0 || u.dead > 0
+      const person = this.people[u.id],
+        { root, levels, base } = person,
+        cart = u.car >= 0 ? this.fleet.carts[u.car] : null,
+        hidden = u.dead > 0 || (u.id === team && !cart)
       const k = !root.visible || distance(root.position, u) > 5 ? 1 : 1 - Math.exp(-dt * 17)
       root.visible = !hidden
       if (hidden) continue
-      root.position.lerp(vec(u.x, u.y, u.z), k)
-      root.rotation.y = angle(root.rotation.y, -u.yaw, k)
       const lod = distance(me, u) < (scoped ? 78 : 17) ? 0 : 1
-      const { model, body, legs, knees, meshes } = levels[lod]
-      levels[lod].weapons.forEach((gun, k) => (gun.visible = k === u.weapon))
+      const { model, body, legs, knees, weapons, meshes } = levels[lod]
+      weapons.forEach((gun, k) => (gun.visible = k === u.weapon && u.seat !== 0))
       model.visible = true
       levels[1 - lod].model.visible = false
+      base.visible = !cart
+      // From a passenger seat you see your own legs, not the inside of your helmet.
+      body.visible = u.id !== team || driving || !!me.dead
+      for (const [o, m] of meshes) o.material = thermal ? this.hot : m
+      if (cart) {
+        this.sit(person, u, cart, levels[lod], k)
+        continue
+      }
+      root.position.lerp(vec(u.x, u.y, u.z), k)
+      root.rotation.set(0, angle(root.rotation.y, -u.yaw, k), 0)
       const amp = Math.min(1, u.speed / 5.5),
         phase = time * 11.4 + u.id
       const stride = Math.sin(phase) * amp,
         crouch = u.crouch ? 0.51 : 0
-      body.position.y = -crouch + Math.abs(stride) * 0.044
-      body.rotation.y = stride * 0.09
-      body.rotation.x = -(amp * 0.073 + crouch * 0.21)
-      body.position.z = -body.rotation.x * 0.84
+      body.rotation.set(-(amp * 0.073 + crouch * 0.21), stride * 0.09, 0, 'XYZ')
+      body.position.set(0, -crouch + Math.abs(stride) * 0.044, -body.rotation.x * 0.84)
       for (let i = 0; i < 2; i++) {
         const knee = Math.max(0, Math.cos(phase) * (i ? 1 : -1)) * amp
         legs[i].position.y = 0.905 - crouch
@@ -314,14 +354,6 @@ export class Renderer {
         knees[i].rotation.x = -knee * 1.12 - crouch * 3.86
       }
       base.position.y = 0.095 + groundAt(u) - u.y
-      for (const [o, m] of meshes) o.material = thermal ? this.hot : m
-    }
-    for (const car of s.cars) {
-      const obj = this.cars[car.id]
-      for (const wheel of obj.wheels) wheel.rotation.x -= (dt * car.speed) / 0.52
-      const a = distance(car, obj.position) > 7 ? 1 : 1 - Math.exp(-dt * 19)
-      obj.position.lerp(vec(car.x, 0, car.z), a)
-      obj.rotation.y = angle(obj.rotation.y, -car.yaw, a)
     }
     for (let i = 0; i < s.zones.length; i++) {
       const { m, flag } = this.arena.flags[i]
@@ -335,33 +367,48 @@ export class Renderer {
     }
     let yaw = input.yaw,
       pitch = input.pitch + info.kick
-    const walk = info.ground === false ? 0 : Math.min(1, me.speed / 6) * (1 - this.ads),
+    const walk = riding
+        ? Math.min(0.22, me.speed / 90)
+        : info.ground === false
+          ? 0
+          : Math.min(1, me.speed / 6) * (1 - this.ads),
       rig = this.body.update(dt, {
         speed: me.speed,
         yaw,
         pitch,
         strafe: input.s,
         ground: info.ground,
-        sprint: input.run && input.f > 0,
+        sprint: !riding && input.run && input.f > 0,
         aim: this.ads,
-        enabled: settings.bodycam && !me.dead && !driving,
+        enabled: settings.bodycam && !me.dead && !riding,
       }),
       bob = rig.bob
-    if (driving) {
-      const car = this.cars[me.car]
-      yaw = -car.rotation.y
+    if (this.witness && me.dead) {
+      ;({ yaw, pitch } = this.watch(c))
+      this.pos = null
+    } else if (driving) {
+      const car = this.fleet.carts[me.car]
+      yaw = car.yaw
       pitch = -0.22
       const dx = -Math.sin(yaw),
         dz = Math.cos(yaw)
-      const dist = Math.max(0.5, rayWall(car.position.x, 1.9, car.position.z, dx, 0.31, dz, 7.9, 0.3) - 0.35)
-      c.position.set(car.position.x + dx * dist, 1.9 + dist * 0.31, car.position.z + dz * dist)
+      const dist = Math.max(0.5, rayWall(car.x, 1.9, car.z, dx, 0.31, dz, 7.9, 0.3) - 0.35)
+      c.position.set(car.x + dx * dist, 1.9 + dist * 0.31, car.z + dz * dist)
+      this.pos = null
+    } else if (riding) {
+      const { x, z } = joyride.seats[me.seat]
+      this.fleet.carts[me.car].body.localToWorld(c.position.set(x, joyride.eye, -z))
       this.pos = null
     } else {
       const pos = { ...me, ...info }
       if (!me.dead && s.time > 0)
         for (let left = Math.min(age, 0.09); left > 0; left -= 1 / 30)
           stepFoot(pos, input, Math.min(1 / 30, left), walls)
-      separateCars(pos, s.cars, walls)
+      separateCars(
+        pos,
+        s.cars.filter((car) => !car.wreck),
+        walls,
+      )
       const eye = vec(pos.x, pos.y + (me.dead ? 0.54 : me.crouch ? 1.06 : 1.67), pos.z)
       if (!this.pos || this.pos.distanceTo(eye) > 3) this.pos = eye
       else this.pos.lerp(eye, 1 - Math.exp(-dt * 31))
@@ -371,9 +418,15 @@ export class Renderer {
         pitch = rig.pitch
         yaw = rig.yaw
       }
-      this.bells(dt, c.position, yaw, landmarks.chimes)
     }
-    c.rotation.set(pitch, -yaw, me.dead ? -0.19 : rig.roll, 'YXZ')
+    this.bells(dt, c.position, yaw, landmarks.chimes)
+    c.rotation.set(pitch, -yaw, me.dead && !this.witness ? -0.19 : rig.roll, 'YXZ')
+    const shake = this.fleet.quake ** 1.5 * (settings.reduce ? 0.2 : 1)
+    if (shake > 0.001) {
+      c.rotation.x += (Math.sin(time * 71) + 0.6 * Math.sin(time * 127 + 2)) * 0.016 * shake
+      c.rotation.y += (Math.sin(time * 63 + 1) + 0.6 * Math.sin(time * 109)) * 0.013 * shake
+      c.rotation.z += Math.sin(time * 54 + 4) * 0.024 * shake
+    }
     c.fov = mix(
       driving ? 78 : settings.fov + rig.widen,
       me.weapon === 1 ? 19 : me.weapon === 0 ? 51 : 58,
@@ -382,7 +435,7 @@ export class Renderer {
     c.updateProjectionMatrix()
     c.updateMatrixWorld()
     this.arena.dome.position.copy(c.position)
-    this.arena.roomLights(c.position)
+    this.arena.roomLights(c.position, this.optics.uniforms)
     this.arena.sunlight(c.position, time)
     this.arena.breeze(time, c.position, this.r.shadowMap.needsUpdate)
     const sun = this.arena.sun,
@@ -401,11 +454,12 @@ export class Renderer {
       const start = vec(0.12 + 0.04 * bob, -0.11, -0.64)
           .applyQuaternion(c.quaternion)
           .add(c.position),
-        d = c.getWorldDirection(vec())
+        d = c.getWorldDirection(vec()),
+        others = s.cars.filter((o) => o.id !== me.car && !o.wreck)
       const args = [c.position.x, c.position.y, c.position.z, d.x, d.y, d.z, 55]
       const end = c.position
         .clone()
-        .addScaledVector(d, Math.min(rayWall(...args), rayWall(...args, 0, walls), carCover(s.cars, ...args)))
+        .addScaledVector(d, Math.min(rayWall(...args), rayWall(...args, 0, walls), carHit(others, ...args).t))
       this.laser.geometry.setFromPoints([start, end])
     }
     this.effects(s, dt, thermal, settings.reduce)
