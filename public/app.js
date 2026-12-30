@@ -1,0 +1,1040 @@
+import { hudBar, deployScreen } from './hud.js'
+import { locker, squadScreen } from './locker.js'
+import { callsigns, SQUAD, loadout, roster, HOLD } from './rules.js'
+import { icon } from './icons.js'
+import { mapDraw, orderText } from './map.js'
+import { sound, volume, motor } from './audio.js'
+import { kits, teams, X, Z, RADIUS, LIMIT, DURATION, distance, clamp } from './world.js'
+const $ = (id) => document.getElementById(id)
+const hide = (id, v = true) => ($(id).hidden = v)
+const html = (id, v) => {
+  if ($(id).innerHTML !== v) $(id).innerHTML = v
+}
+const roomParam = new URLSearchParams(location.search)
+  .get('room')
+  ?.toUpperCase()
+  .replace(/[^A-Z0-9]/g, '')
+  .slice(0, 5)
+const settings = {
+  fov: 74,
+  resolution: 1,
+  sensitivity: 1,
+  volume: 0.55,
+  muted: false,
+  optics: true,
+  blur: 0.42,
+  fog: 1,
+  reduce: false,
+  ...JSON.parse(localStorage.cfSettings || '{}'),
+}
+const saved = JSON.parse(localStorage.cfKit || '{}')
+const kit = { ...loadout(saved), squad: roster(saved.squad) }
+let slot = 0,
+  member = 0,
+  draft = null,
+  selectedOrder = 'move'
+
+const save = () => {
+  localStorage.cfSettings = JSON.stringify(settings)
+  localStorage.cfKit = JSON.stringify(kit)
+}
+const keys = new Set()
+let state,
+  ws,
+  team = 0,
+  solo = false,
+  renderer,
+  loading,
+  page = 'play',
+  dialog = '',
+  group = SQUAD,
+  room = '',
+  invite = '',
+  toastTimer
+let fallback = false,
+  active = false,
+  ads = false,
+  firing = false,
+  yaw = 0,
+  pitch = 0,
+  wasLocked = false,
+  drag = false,
+  lastFrame = 0,
+  lastState = 0,
+  step = 0,
+  feed = [],
+  notice = '',
+  noticeUntil = 0
+const playing = () =>
+  active && state?.winner === null && !state.units[team].dead && !dialog && $('tactical').hidden
+const send = (m) => {
+  if (ws?.readyState === 1) ws.send(JSON.stringify(m))
+}
+const setSound = () => {
+  html('sound', icon(settings.muted ? 'muted' : 'sound'))
+  volume(settings.muted ? 0 : settings.volume)
+}
+const teamColor = (t) => (t === 0 ? 'red' : t === 1 ? 'blue' : '')
+const clock = (time) => Math.floor(time / 60) + ':' + String(Math.floor(time % 60)).padStart(2, '0')
+const nameOf = (id) =>
+  id < 2 ? teams[id] + ' Lead' : teams[state.units[id].team] + ' ' + callsigns[(id - 2) % SQUAD]
+function toast(msg) {
+  $('toast').textContent = msg
+  hide('toast', false)
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => hide('toast'), 3000)
+}
+function note(msg, seconds = 2) {
+  notice = msg
+  noticeUntil = performance.now() + seconds * 1000
+}
+document.querySelectorAll('[data-icon]').forEach((e) => (e.innerHTML = icon(e.dataset.icon)))
+if (settings.muted) html('sound', icon('muted'))
+for (let i = 0; i < 34; i++) {
+  const e = document.createElement('i')
+  e.style.cssText =
+    'left:' +
+    Math.random() * 100 +
+    '%;width:' +
+    (1 + Math.random() * 3) +
+    'px;height:2px;animation-delay:-' +
+    Math.random() * 17 +
+    's;animation-duration:' +
+    (8 + Math.random() * 10) +
+    's'
+  $('embers').append(e)
+}
+function refreshLocker() {
+  if (dialog === 'refit') {
+    html('refit', locker(draft, slot))
+    return
+  }
+  html(
+    'loadout',
+    page === 'team'
+      ? squadScreen(kit.squad, member)
+      : '<div class="locker-head"><h2>Loadout</h2><p>Commander · Saved automatically</p></div>' +
+          locker(kit, slot),
+  )
+}
+function homePage(p) {
+  page = p
+  hide('play', p !== 'play')
+  hide('loadout', p === 'play')
+  $('home').classList.toggle('sub', p !== 'play')
+  document.querySelectorAll('[data-page]').forEach((e) => e.classList.toggle('active', e.dataset.page === p))
+  if (p !== 'play') refreshLocker()
+}
+function refit() {
+  if (!state.terminal || state.zones.find((z) => z.id === state.terminal)?.owner !== team) return
+  draft = { weapon: state.me.first, mod: state.me.mod, gear: [...state.me.gear] }
+  slot = 0
+  panel('refit', 'Terminal ' + state.terminal, '<div id="refit"></div>' + btn('apply', 'Apply loadout', true))
+  unlock()
+  refreshLocker()
+}
+const btn = (a, text, primary = false) =>
+  '<button class="btn ' + (primary ? 'primary' : '') + '" data-action="' + a + '">' + text + '</button>'
+function panel(id, title, contents) {
+  dialog = id
+  html('dialog', '<h2 id="dialogTitle">' + title + '</h2>' + contents)
+  hide('modal', false)
+}
+const ctrlRows = [
+  ['W A S D', 'Move / drive'],
+  ['Mouse', 'Look · Drag if unlocked'],
+  ['Click / V', 'Fire / toggle aim'],
+  ['RMB', 'Hold to aim (optional)'],
+  ['Shift', 'Sprint'],
+  ['Space', 'Jump / brake'],
+  ['Ctrl / C', 'Crouch'],
+  ['1 2 3', 'Rifle / sniper / pistol'],
+  ['R', 'Reload'],
+  ['Q / F', 'Equipped throwables'],
+  ['Z', 'Deploy equipped trap'],
+  ['A – E', 'Choose a friendly terminal after death'],
+  ['Hold E · 8s', 'Capture at a terminal'],
+  ['B / L', 'Friendly terminal · Ammo / loadout'],
+  ['E', 'Enter / exit rover'],
+  ['M', 'Map and squad orders'],
+  ['G', 'Regroup teammates'],
+  ['Tab', 'Scoreboard'],
+  ['Esc / P', 'Menu'],
+]
+function controls() {
+  panel(
+    'controls',
+    'Controls',
+    ctrlRows.map(([k, t]) => '<div class="row"><kbd>' + k + '</kbd><span>' + t + '</span></div>').join('') +
+      btn('close', 'Back'),
+  )
+}
+function preferences() {
+  panel(
+    'settings',
+    'Settings',
+    [
+      ['volume', 'Sound volume', 0, 1, 0.05],
+      ['sensitivity', 'Mouse sensitivity', 0.2, 2.5, 0.1],
+      ['fov', 'Field of view', 60, 95, 1],
+      ['resolution', 'Render scale', 0.5, 1.35, 0.05],
+      ['blur', 'Motion blur', 0, 1, 0.02],
+      ['fog', 'Volumetric haze', 0.45, 1.45, 0.05],
+    ]
+      .map(
+        ([id, n, min, max, step]) =>
+          '<label for="' +
+          id +
+          '">' +
+          n +
+          '<output id="' +
+          id +
+          'Value">' +
+          settings[id] +
+          '</output></label><input type="range" id="' +
+          id +
+          '" min="' +
+          min +
+          '" max="' +
+          max +
+          '" step="' +
+          step +
+          '" value="' +
+          settings[id] +
+          '">',
+      )
+      .join('') +
+      [
+        ['optics', 'Lens flare & chromatic aberration'],
+        ['reduce', 'Reduce flash brightness'],
+      ]
+        .map(
+          ([id, n]) =>
+            '<label>' +
+            n +
+            '<input type="checkbox" id="' +
+            id +
+            '" ' +
+            (settings[id] ? 'checked' : '') +
+            '></label>',
+        )
+        .join('') +
+      btn('close', 'Done', true),
+  )
+}
+$('dialog').oninput = (e) => {
+  const t = e.target
+  if (!Object.hasOwn(settings, t.id)) return
+  settings[t.id] = t.type === 'checkbox' ? t.checked : Number(t.value)
+  if ($(t.id + 'Value')) $(t.id + 'Value').textContent = t.value
+  if (t.id === 'volume') {
+    settings.muted = false
+    setSound()
+  }
+  save()
+}
+function join(code = '') {
+  panel(
+    'join',
+    'Join match',
+    '<p>Enter the five-character room code from the host.</p><form id="joinForm"><input type="text" id="roomInput" maxlength="5" autocomplete="off" placeholder="CODE" aria-label="Room code" required pattern="[a-zA-Z0-9]{5}"><button class="btn primary">Join match</button></form>',
+  )
+  $('roomInput').value = code
+  $('roomInput').focus()
+  $('joinForm').onsubmit = (e) => {
+    e.preventDefault()
+    connectMatch('join', $('roomInput').value.toUpperCase())
+  }
+}
+async function connectMatch(type, code) {
+  if (!renderer) {
+    panel(
+      'loading',
+      'Loading campus',
+      '<p>Preparing the sky, surfaces and models…</p>' + btn('close', 'Cancel'),
+    )
+    const title = $('dialogTitle')
+    await warm()
+    if (!renderer || dialog !== 'loading' || title !== $('dialogTitle')) return
+    if (type === 'join') join(code)
+    else close()
+  }
+  if (ws?.readyState !== 1) {
+    toast('Reconnecting to the game server…')
+    return
+  }
+  send({ type, kit, code })
+}
+function lobby(m) {
+  room = m.code
+  const base = ['localhost', '127.0.0.1'].includes(location.hostname) && m.lan ? m.lan : location.origin
+  invite = base + '/?room=' + room
+  panel(
+    'lobby',
+    'Host match',
+    '<p>Waiting for a second player. Share this link on the same network or enter the code on this server.</p><div class="roomcode">' +
+      room +
+      '</div><p class="link">' +
+      invite +
+      '</p>' +
+      btn('copy', 'Copy invite link', true) +
+      btn('practice', 'Practice vs AI instead') +
+      '<p>The match starts when your opponent joins.</p>',
+  )
+}
+function clearInput() {
+  motor(null)
+  keys.clear()
+  ads = firing = drag = false
+  hide('scoresheet')
+  if (active) sendInput()
+}
+function unlock() {
+  wasLocked = false
+  if (document.pointerLockElement) document.exitPointerLock()
+  clearInput()
+}
+function lock() {
+  if (!playing() || document.pointerLockElement) return
+  try {
+    $('view')
+      .requestPointerLock()
+      ?.catch(() => {
+        fallback = true
+      })
+  } catch {
+    fallback = true
+  }
+}
+function pause() {
+  if (!active || state?.winner !== null) return
+  hide('tactical')
+  panel(
+    'pause',
+    solo ? 'Paused' : 'Match menu',
+    '<p>' +
+      teams[team] +
+      ' Lead · ' +
+      (solo ? 'Practice vs AI' : 'Room ' + room + ' · Match continues') +
+      '</p>' +
+      btn('resume', 'Resume', true) +
+      btn('settings', 'Settings') +
+      btn('controls', 'Controls') +
+      btn('leave', 'Leave match'),
+  )
+  unlock()
+  if (solo) send({ type: 'pause', value: true })
+}
+function resume() {
+  dialog = ''
+  hide('modal')
+  hide('tactical')
+  lock()
+  if (solo) send({ type: 'pause', value: false })
+}
+function close() {
+  if (!$('tactical').hidden) {
+    hide('tactical')
+    if (active) lock()
+    return
+  }
+  if (dialog === 'result' || dialog === 'lobby') {
+    leave()
+    return
+  }
+  if (active && dialog === 'refit') {
+    resume()
+    return
+  }
+  if (active && dialog !== 'pause') {
+    pause()
+    return
+  }
+  if (active) {
+    resume()
+    return
+  }
+  dialog = ''
+  hide('modal')
+}
+function leave() {
+  send({ type: 'leave' })
+  active = false
+  dialog = ''
+  room = ''
+  state = null
+  motor(null)
+  unlock()
+  hide('tactical')
+  hide('modal')
+  hide('hud')
+  hide('deployment')
+  hide('home', false)
+  homePage('play')
+  if (location.search) history.replaceState({}, '', location.pathname)
+}
+function openMap() {
+  if (active && !state) return
+  if (!active && page !== 'play') homePage('play')
+  hide('tactical', false)
+  unlock()
+  drawOrders()
+  mapDraw($('map'), state, team, yaw, false, group)
+}
+function order(mode, extra = {}) {
+  send({ type: 'order', group, mode, ...extra })
+  sound('ui')
+}
+function drawOrders() {
+  html(
+    'mapInfo',
+    active
+      ? teams[team] + ' · ' + clock(Math.max(0, DURATION - state.time))
+      : 'Territory control   /   Tuscaloosa, AL',
+  )
+  if (!active) {
+    html(
+      'orders',
+      '<h3>Control terminals</h3><p>Hold E at a terminal for 8 seconds to secure a checkpoint. Each checkpoint earns one point per second. Reach 600 points, lead at seven minutes, or eliminate a team with no checkpoints.</p><p>Collect ammo with B or update your equipment with L at a friendly terminal. Use this map during a match to direct individual teammates.</p>' +
+        btn('close', 'Back to play', true),
+    )
+    return
+  }
+  const allies = state.units.filter((u) => u.team === team && u.id >= 2)
+  const labels = {
+    move: 'Move',
+    attack: 'Attack',
+    defend: 'Defend',
+    hunt: 'Hunt',
+    follow: 'Follow',
+    auto: 'Auto',
+  }
+  html(
+    'orders',
+    `<h3>Team orders</h3>
+    ${[...callsigns, 'All four']
+      .map((n, i) => {
+        const u = allies[i]
+        const info = u ? (u.dead ? 'Down' : u.resupplying ? 'Seeking ammo' : orderText(state.orders[i])) : ''
+        return `<button class="btn${group === i ? ' selected' : ''}" data-group="${i}"><span>${u ? i + 1 + ' / ' : ''}${n}${u ? '<small>' + kits[u.weapon].name + ' · ' + u.rounds + ' rounds</small>' : ''}</span><small>${info}</small></button>`
+      })
+      .join('')}
+    <div class="modes">${Object.entries(labels)
+      .map(
+        ([mode, name]) =>
+          `<button class="btn${selectedOrder === mode ? ' selected' : ''}" data-order="${mode}">${name}</button>`,
+      )
+      .join('')}</div>
+    <p>${['attack', 'defend'].includes(selectedOrder) ? 'Click a terminal to ' + selectedOrder + '.' : 'Click a teammate or select a name. Click the map to move. Shift-click queues stops.'}</p>`,
+  )
+}
+$('map').onclick = (e) => {
+  if (!active || !state) return
+  const rect = $('map').getBoundingClientRect()
+  const v = {
+    x: (((e.clientX - rect.left) / rect.width) * 2 - 1) * X,
+    z: (((e.clientY - rect.top) / rect.height) * 2 - 1) * Z,
+  }
+  const nearest = (a) => a.sort((a, b) => distance(a, v) - distance(b, v))[0]
+  const ally = nearest(state.units.filter((u) => u.team === team && u.id >= 2 && !u.dead))
+  if (['attack', 'defend'].includes(selectedOrder)) {
+    const z = nearest([...state.zones])
+    if (distance(z, v) > RADIUS) {
+      toast('Select a terminal on the map')
+      return
+    }
+    order(selectedOrder, { zone: z.id })
+    selectedOrder = 'move'
+  } else if (ally && distance(ally, v) < Math.max(2.3, 3000 / rect.width) && !e.shiftKey) {
+    group = ally.slot
+    selectedOrder = 'move'
+  } else {
+    order('move', { ...v, queue: e.shiftKey })
+    selectedOrder = 'move'
+  }
+  drawOrders()
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button')
+  if (!b) return
+  setSound()
+  sound('ui')
+  const d = b.dataset
+  if (d.page) {
+    if (d.page === 'map') openMap()
+    else homePage(d.page)
+  }
+  if (d.member !== undefined) {
+    member = +d.member
+    refreshLocker()
+  }
+  if (d.slot !== undefined) {
+    slot = +d.slot
+    refreshLocker()
+  }
+  if (d.weapon !== undefined || d.mod !== undefined || d.device !== undefined) {
+    const edit = dialog === 'refit' ? draft : page === 'team' ? kit.squad[member] : kit
+    if (d.device !== undefined) {
+      const id = +d.device,
+        other = edit.gear.indexOf(id)
+      if (other >= 0) edit.gear[other] = edit.gear[slot]
+      edit.gear[slot] = id
+    }
+    for (const k of ['weapon', 'mod']) if (d[k] !== undefined) edit[k] = +d[k]
+    if (dialog !== 'refit') save()
+    refreshLocker()
+  }
+  if (d.action === 'apply' && dialog === 'refit') {
+    send({ type: 'equip', kit: draft })
+    resume()
+  }
+  if (d.group !== undefined) {
+    group = +d.group
+    selectedOrder = 'move'
+    drawOrders()
+  }
+  if (d.order) {
+    selectedOrder = d.order
+    if (!['move', 'attack', 'defend'].includes(selectedOrder)) {
+      order(selectedOrder)
+      selectedOrder = 'move'
+    }
+    drawOrders()
+  }
+  if (b.id === 'sound') {
+    settings.muted = !settings.muted
+    setSound()
+    save()
+  }
+  switch (d.action) {
+    case 'settings':
+      preferences()
+      break
+    case 'controls':
+      controls()
+      break
+    case 'close':
+      close()
+      break
+    case 'join':
+      join()
+      break
+    case 'create':
+    case 'solo':
+      connectMatch(d.action)
+      break
+    case 'copy':
+      try {
+        await navigator.clipboard.writeText(invite)
+        toast('Invite link copied')
+      } catch {
+        const range = document.createRange()
+        range.selectNodeContents(document.querySelector('.link'))
+        getSelection().removeAllRanges()
+        getSelection().addRange(range)
+        toast('Link selected. Copy to share.')
+      }
+      break
+    case 'practice':
+      send({ type: 'practice' })
+      break
+    case 'leave':
+      leave()
+      break
+    case 'resume':
+      resume()
+      break
+    case 'rematch':
+      send({ type: 'rematch' })
+      b.disabled = true
+      b.textContent = 'Waiting for opponent'
+      break
+  }
+})
+$('modal').onclick = (e) => {
+  if (e.target === $('modal') && dialog !== 'lobby') close()
+}
+function input() {
+  const on = playing()
+  const held = (k) => on && keys.has(k)
+  return {
+    type: 'input',
+    yaw,
+    pitch,
+    f: +held('KeyW') - held('KeyS'),
+    s: +held('KeyD') - held('KeyA'),
+    aim: ads && on,
+    use: !!held('KeyE'),
+    fire: firing && on,
+    run: held('ShiftLeft') || held('ShiftRight'),
+    jump: held('Space'),
+    crouch: held('KeyC') || held('ControlLeft'),
+  }
+}
+function sendInput() {
+  if (active) send(input())
+}
+setInterval(sendInput, 1000 / 30)
+function chooseSpawn(id) {
+  if (
+    !active ||
+    !state?.units[team].dead ||
+    dialog ||
+    !$('tactical').hidden ||
+    !state.zones.some((z) => z.id === id && z.owner === team)
+  )
+    return
+  setSound()
+  sound('ui')
+  send({ type: 'deploy', zone: id, death: state.units[team].deaths })
+}
+$('deployment').onclick = (e) => {
+  const b = e.target.closest('[data-deploy]')
+  if (b) chooseSpawn(b.dataset.deploy)
+}
+window.onkeydown = (e) => {
+  const k = e.code
+  if (k === 'Escape') {
+    if (!dialog && $('tactical').hidden && active) pause()
+    else close()
+    return
+  }
+  if (dialog || e.repeat || (active && !state)) return
+  if (k === 'KeyM') {
+    if ($('tactical').hidden) openMap()
+    else close()
+    return
+  }
+  if (active && state?.units[team].dead && $('tactical').hidden) {
+    if (/^Key[A-E]$/.test(k) && !e.ctrlKey && !e.metaKey && !e.altKey) chooseSpawn(k[3])
+    if (k === 'KeyP') pause()
+    return
+  }
+  if (!playing()) return
+  if (k === 'KeyP') {
+    pause()
+    return
+  }
+  if (k === 'Tab') {
+    e.preventDefault()
+    hide('scoresheet', false)
+  }
+  keys.add(k)
+  const item = ['KeyQ', 'KeyF', 'KeyZ'].indexOf(k)
+  if (item !== -1) send({ type: 'item', id: state.me.gear[item] })
+  if (k === 'KeyV') ads = !ads
+  if (k === 'KeyL') {
+    refit()
+    return
+  }
+  if (k === 'KeyB') send({ type: 'supply' })
+  if (/^Digit[123]$/.test(k)) send({ type: 'weapon', id: +k[5] - 1 })
+  if (k === 'KeyR') send({ type: 'reload' })
+  if (k === 'KeyE' && !state.terminal) send({ type: 'car' })
+  if (k === 'KeyG') {
+    send({ type: 'order', group: SQUAD, mode: 'follow' })
+    note('Team regrouping')
+  }
+  sendInput()
+}
+window.onkeyup = (e) => {
+  keys.delete(e.code)
+  if (e.code === 'Tab') hide('scoresheet')
+  sendInput()
+}
+document.oncontextmenu = (e) => {
+  if (active) e.preventDefault()
+}
+$('view').onmousedown = (e) => {
+  if (!playing()) return
+  setSound()
+  if (!document.pointerLockElement) {
+    drag = true
+    lock()
+    if (e.button === 0 && !fallback) return
+  }
+  if (e.button === 0) firing = true
+  if (e.button === 2) ads = true
+  sendInput()
+}
+document.onmouseup = (e) => {
+  if (e.button === 0) firing = drag = false
+  if (e.button === 2) ads = false
+  sendInput()
+}
+document.onmousemove = (e) => {
+  if (!playing() || (!document.pointerLockElement && !drag)) return
+  const sens = settings.sensitivity * 0.0021 * (ads ? (state.units[team].weapon === 1 ? 0.25 : 0.63) : 1)
+  yaw = (yaw + e.movementX * sens) % (Math.PI * 2)
+  pitch = clamp(pitch - e.movementY * sens, -1.45, 1.45)
+}
+document.onpointerlockchange = () => {
+  if (document.pointerLockElement) {
+    wasLocked = true
+    fallback = false
+  } else if (wasLocked && playing()) {
+    wasLocked = false
+    pause()
+  }
+}
+window.onblur = () => {
+  clearInput()
+  if (playing() && solo) pause()
+}
+function warm() {
+  if (!loading)
+    loading = import('./render.js')
+      .then(async ({ Renderer }) => {
+        const engine = new Renderer($('view'))
+        await engine.ready
+        renderer = engine
+      })
+      .catch((err) => {
+        console.error(err)
+        loading = null
+        leave()
+        panel(
+          'error',
+          'Rendering unavailable',
+          '<p>Enable WebGL 2 and hardware acceleration in your browser to play.</p>' + btn('close', 'Back'),
+        )
+      })
+  return loading
+}
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host)
+  ws.onopen = () => {
+    $('connection').textContent = 'Online'
+    document.querySelector('.status').classList.add('online')
+  }
+  ws.onclose = () => {
+    $('connection').textContent = 'Offline'
+    document.querySelector('.status').classList.remove('online')
+    if (active || dialog === 'lobby') {
+      leave()
+      toast('Server connection lost')
+    }
+    setTimeout(connect, 1400)
+  }
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data)
+    switch (m.type) {
+      case 'lobby':
+        lobby(m)
+        break
+      case 'start':
+        active = true
+        team = m.team
+        solo = m.solo
+        room = m.code
+        state = null
+        group = SQUAD
+        selectedOrder = 'move'
+        feed = []
+        notice = ''
+        clearInput()
+        renderer?.reset()
+        hide('modal')
+        hide('tactical')
+        hide('home')
+        hide('deployment')
+        hide('hud', false)
+        dialog = ''
+        html('banner', 'Deploying')
+        html('feed', '')
+        hide('toast')
+        break
+      case 'state':
+        if (active) update(m)
+        break
+      case 'left':
+        toast('Opponent left · AI has taken command')
+        break
+      case 'joined':
+        toast('Opponent connected')
+        break
+      case 'voted':
+        if (m.team !== team) toast('Opponent requested a rematch')
+        break
+      case 'error':
+        toast(m.message)
+        break
+    }
+  }
+}
+connect()
+if (roomParam) join(roomParam)
+function scores(s) {
+  return (
+    '<div class="results">' +
+    [0, 1]
+      .map((t) => {
+        const units = s.units.filter((u) => u.team === t)
+        return (
+          '<div class="' +
+          teamColor(t) +
+          '">' +
+          teams[t] +
+          ' · ' +
+          s.score[t] +
+          '</div><div class="statline muted"><span>Unit</span><span>Tags / Deaths / Caps</span></div>' +
+          units
+            .map(
+              (u, i) =>
+                '<div class="statline"><span>' +
+                ['Lead', ...callsigns][i] +
+                '</span><span>' +
+                u.kills +
+                ' / ' +
+                u.deaths +
+                ' / ' +
+                u.caps +
+                '</span></div>',
+            )
+            .join('')
+        )
+      })
+      .join('') +
+    '</div>'
+  )
+}
+function update(m) {
+  const prev = state?.units[team],
+    me = m.units[team]
+  if (!prev || (prev.dead && !me.dead) || prev.car !== me.car || me.car >= 0) {
+    yaw = me.yaw
+    pitch = me.pitch
+  }
+  state = m
+  if (me.dead || me.car >= 0) ads = false
+  if (prev?.dead && !me.dead) {
+    note('Redeployed · Full magazines', 2)
+    renderer?.reset()
+    if (document.hasFocus()) lock()
+  }
+  if (dialog === 'refit' && (!m.terminal || m.zones.find((z) => z.id === m.terminal)?.owner !== team)) {
+    hide('modal')
+    dialog = ''
+    toast('Terminal link lost')
+  }
+  lastState = performance.now()
+  if (!prev && document.hasFocus() && navigator.userActivation?.isActive) lock()
+  if (m.winner !== null) {
+    hide('deployment')
+    hide('tactical')
+    unlock()
+    motor(null)
+    panel(
+      'result',
+      m.winner < 0 ? 'Draw' : team === m.winner ? 'Victory' : 'Defeat',
+      scores(m) + btn('rematch', 'Rematch', true) + btn('leave', 'Main menu'),
+    )
+    return
+  }
+  if (me.dead) {
+    if (!prev?.dead) {
+      unlock()
+      hide('tactical')
+    }
+    deployScreen(m, team)
+  } else hide('deployment')
+  for (const f of m.fx) {
+    if (playing() && !document.hidden) renderer?.event(f, m, team)
+    if (f.type === 'full' && f.id === team) note('Ammo already full')
+    if (f.id === team && ['supplied', 'equipped', 'pickup'].includes(f.type)) {
+      note(
+        f.type === 'pickup'
+          ? 'Ammo +' + f.count
+          : f.type === 'supplied'
+            ? 'Ammo collected'
+            : 'Loadout updated',
+      )
+      sound('capture')
+    }
+    if (['wave', 'emp', 'trap', 'field'].includes(f.type))
+      sound('damage', 0.52 / (1 + distance(me, f) * 0.11))
+    if (f.type === 'shot') {
+      const u = m.units[f.id],
+        d = distance(u, me),
+        pan = clamp(((u.x - me.x) * Math.cos(yaw) + (u.z - me.z) * Math.sin(yaw)) / (d || 1), -1, 1)
+      sound(u.weapon === 1 ? 'sniper' : 'shot', f.id === team ? 1 : 0.46 / (1 + d * 0.11), pan)
+    }
+    if (f.type === 'flash') sound('flash', 1 / (1 + distance(me, f) * 0.1))
+    if (f.type === 'reload' && f.id === team) sound('reload')
+    if (f.type === 'damage') {
+      if (f.by === team) {
+        $('hit').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 270 })
+        sound('hit')
+        if (f.kill) note((f.head ? 'Headshot  ·  ' : 'Tagged  ·  ') + nameOf(f.id))
+      }
+      if (f.id === team) {
+        $('damage').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 610 })
+        sound('damage')
+      }
+      if (f.kill) {
+        feed.unshift({
+          html:
+            '<span class="' +
+            teamColor(m.units[f.by].team) +
+            '">' +
+            nameOf(f.by) +
+            '</span>  ' +
+            f.how +
+            '  <span class="' +
+            teamColor(m.units[f.id].team) +
+            '">' +
+            nameOf(f.id) +
+            '</span>',
+          until: lastState + 4800,
+        })
+      }
+    }
+    if (f.type === 'capture' && !m.zones.some((z) => z.owner === team))
+      note('No checkpoints · Respawns suspended', 4)
+    else if (f.type === 'capture') {
+      note(teams[f.team] + ' secured ' + f.zone)
+      sound('capture')
+    }
+  }
+  feed = feed.filter((f) => f.until > lastState).slice(0, 4)
+  html('feed', feed.map((f) => '<div>' + f.html + '</div>').join(''))
+  if (!$('tactical').hidden) {
+    mapDraw($('map'), m, team, yaw, false, group)
+    drawOrders()
+  }
+  if (!$('scoresheet').hidden) html('scoresheet', scores(m))
+  const info = m.me,
+    car = me.car >= 0,
+    near = m.cars.some((v) => v.driver < 0 && distance(me, v) < 5)
+  const cap = m.zones.find((z) => distance(z, me) < RADIUS)
+  html(
+    'score',
+    '<b class="red">' +
+      m.score[0] +
+      '</b><div>' +
+      m.zones
+        .map(
+          (z) =>
+            '<i class="' +
+            teamColor(z.owner) +
+            (z.contested ? ' contested' : '') +
+            '"><span>' +
+            z.id +
+            '</span></i>',
+        )
+        .join('') +
+      '</div><b class="blue">' +
+      m.score[1] +
+      '</b><small>' +
+      clock(Math.max(0, DURATION - Math.max(0, m.time))) +
+      ' &nbsp; / &nbsp; ' +
+      LIMIT +
+      ' PTS</small>',
+  )
+  hudBar(me, info)
+  let status = ''
+  if (cap && !car) {
+    const at = m.terminal === cap.id
+    status = !at
+      ? 'Terminal ' + cap.id + ' · ' + Math.ceil(distance(me, cap)) + ' m'
+      : cap.owner === team
+        ? '[B] Ammo ' + (info.supply > 0 ? Math.ceil(info.supply) + 's' : '') + ' · [L] Loadout'
+        : cap.contested
+          ? 'Terminal ' + cap.id + ' contested'
+          : cap.user >= 0
+            ? (cap.user === team ? 'Capturing' : nameOf(cap.user) + ' capturing') +
+              ' ' +
+              cap.id +
+              ' · ' +
+              (cap.progress / 30).toFixed(1) +
+              ' / ' +
+              HOLD +
+              's<div class="progress"><i style="width:' +
+              (100 * cap.progress) / (30 * HOLD) +
+              '%"></i></div>'
+            : 'Hold [E] · Capture ' + cap.id + ' · ' + HOLD + 's'
+  }
+  html(
+    'prompt',
+    me.dead
+      ? ''
+      : [
+          status,
+          car ? '[E] Exit rover' : near && !ads && !m.terminal ? '[E] Drive rover' : '',
+          info.reload
+            ? 'Reloading'
+            : !info.ammo[me.weapon]
+              ? info.reserve[me.weapon]
+                ? '[R] Reload'
+                : 'Empty · Find ammo or a friendly terminal'
+              : '',
+          info.rooted ? 'Snared' : info.slow ? 'Slowed' : info.jam ? 'Equipment disabled' : '',
+          !document.pointerLockElement && !car && !ads
+            ? fallback
+              ? 'Drag to aim · Click to fire'
+              : 'Click to capture mouse'
+            : '',
+        ]
+          .filter(Boolean)
+          .join('<br>'),
+  )
+  html('banner', m.time < 0 ? teams[team] + '  /  ' + Math.ceil(-m.time) : '')
+  $('flash').style.opacity = Math.min(info.flash, 1) * (settings.reduce ? 0.3 : 1)
+  hide('scope', !ads || me.weapon !== 1 || !!info.reload || !!me.dead || car)
+  hide('aim', car || !!me.dead)
+  $('aim').classList.toggle('ads', ads)
+  motor(car && playing() ? me.speed : null)
+  if (me.speed > 1 && !me.dead && !car && lastState > step) {
+    sound('step')
+    step = lastState + Math.max(250, 520 - me.speed * 30)
+  }
+}
+function labels() {
+  const me = state.units[team]
+  const points = []
+  const seen = []
+  for (const z of [...state.zones].sort((a, b) => distance(a, me) - distance(b, me))) {
+    const d = Math.round(distance(z, me))
+    if (d > 126 || (ads && d > 42)) continue
+    const p = renderer.project(z.x, 5.9, z.z)
+    if (!p || seen.some((q) => Math.abs(p[0] - q[0]) < 52 && Math.abs(p[1] - q[1]) < 52)) continue
+    seen.push(p)
+    points.push(
+      '<div class="marker ' +
+        teamColor(z.owner) +
+        '" style="left:' +
+        p[0] +
+        'px;top:' +
+        p[1] +
+        'px"><b>' +
+        z.id +
+        '</b><small>' +
+        d +
+        ' m</small></div>',
+    )
+  }
+  for (const box of state.drops) {
+    if (distance(box, me) > 12 || ads || me.dead) continue
+    const p = renderer.project(box.x, 1.16, box.z)
+    if (p)
+      points.push('<div class="supplyMarker" style="left:' + p[0] + 'px;top:' + p[1] + 'px">+ Ammo</div>')
+  }
+  for (const u of state.units) {
+    if (u.id === team || u.dead || u.team !== team || distance(u, me) > 55) continue
+    const p = renderer.project(u.x, u.y + 2.16, u.z)
+    if (p) points.push('<div class="friendly" style="left:' + p[0] + 'px;top:' + p[1] + 'px">⌄</div>')
+  }
+  html('inworld', points.join(''))
+}
+function frame(now) {
+  requestAnimationFrame(frame)
+  const dt = Math.min(0.075, (now - lastFrame) * 0.001)
+  lastFrame = now
+  if (!renderer || !playing()) return
+  const i = input()
+  renderer.draw(state, team, i, settings, dt, (now - lastState) * 0.001)
+  mapDraw($('radar'), state, team, yaw, true)
+  html('notice', now < noticeUntil ? notice : '')
+  labels()
+}
+requestAnimationFrame(frame)

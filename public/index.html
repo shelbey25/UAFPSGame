@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Crimson Front — Territory Control</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="preload" href="/anton.woff2" as="font" type="font/woff2" crossorigin />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="home">
+      <div class="art"></div>
+      <div class="shade"></div>
+      <div id="embers"></div>
+      <header>
+        <img class="logo" alt="Crimson Front" src="mark.svg" />
+        <nav>
+          <button data-page="play" class="active">Play</button><button data-page="loadout">Loadout</button
+          ><button data-page="team">Teammates</button><button data-page="map">Tactical map</button>
+        </nav>
+        <div class="tools">
+          <span class="status"><i></i> <span id="connection">Connecting</span></span>
+          <button id="sound" title="Toggle sound" aria-label="Toggle sound" data-icon="sound"></button>
+          <button data-action="settings" title="Settings" aria-label="Settings" data-icon="gear"></button>
+        </div>
+      </header>
+      <main id="play">
+        <div class="overline"><b></b>Territory Control</div>
+        <h1>Crimson<br /><em>Front</em></h1>
+        <div class="specs">
+          <span><i data-icon="people"></i>2 Players</span><span><i data-icon="bot"></i>4 AI per side</span
+          ><span><i data-icon="flag"></i>5 Zones</span>
+        </div>
+        <div class="actions">
+          <button data-action="create" class="btn primary">
+            <i data-icon="plus"></i>Host match<i class="arrow" data-icon="arrows"></i>
+          </button>
+          <button data-action="join" class="btn">
+            <i data-icon="enter"></i>Join match<i class="arrow" data-icon="arrows"></i>
+          </button>
+          <button data-action="solo" class="practice"><i data-icon="target"></i>Practice vs AI</button>
+        </div>
+      </main>
+      <main id="loadout" hidden></main>
+      <footer>
+        <button data-action="controls"><i data-icon="keyboard"></i>Controls</button>
+        <div class="place">
+          <i data-icon="pin"></i><span>University of Alabama<small>Tuscaloosa, AL</small></span>
+        </div>
+      </footer>
+    </div>
+    <div id="hud" hidden>
+      <div id="score"></div>
+      <div id="inworld"></div>
+      <div id="feed"></div>
+      <div id="damage"></div>
+      <div id="flash"></div>
+      <div id="scope" hidden></div>
+      <div id="aim"></div>
+      <div id="hit"></div>
+      <div id="notice"></div>
+      <div id="prompt"></div>
+      <div id="mini">
+        <canvas id="radar" width="400" height="400"></canvas>
+        <div><kbd>M</kbd> Tactical map</div>
+      </div>
+      <div id="belt">
+        <div id="vitals"></div>
+        <div id="equipment" aria-label="Loadout"></div>
+        <div id="ammo"></div>
+      </div>
+      <div id="banner"></div>
+      <div id="scoresheet" hidden></div>
+    </div>
+    <section id="deployment" aria-labelledby="deployTitle" hidden>
+      <div class="dropPanel">
+        <div class="dropHead">
+          <div>
+            <small id="deployTeam"></small>
+            <h2 id="deployTitle"></h2>
+          </div>
+          <div class="dropTimer"><small>Redeploy</small><strong id="deployClock"></strong></div>
+        </div>
+        <div class="dropBody">
+          <div id="locations"><canvas id="deployMap" width="1580" height="1080"></canvas></div>
+          <div id="destinations"></div>
+        </div>
+        <div class="dropFoot">
+          <span id="deployHint" aria-live="polite"></span><span id="deployBonus"></span>
+        </div>
+        <div class="dropKeys"><kbd>M</kbd> Team orders &nbsp; <kbd>Esc</kbd> Match menu</div>
+      </div>
+    </section>
+    <div id="tactical" hidden>
+      <div class="maphead">
+        <h2>Tactical map</h2>
+        <span id="mapInfo"></span
+        ><button class="close" data-action="close" aria-label="Close" data-icon="x"></button>
+      </div>
+      <div class="mapbody">
+        <canvas id="map" width="1580" height="1080"></canvas>
+        <div id="orders"></div>
+      </div>
+      <div class="mapfoot">
+        <span><b class="red">◆</b> Crimson</span><span><b class="blue">◆</b> Cobalt</span
+        ><span>◇ Neutral</span><span>▰ Rover</span><span>+ Ammo</span><span><kbd>M</kbd> Close map</span>
+      </div>
+    </div>
+    <div id="modal" hidden>
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+        <button class="close" data-action="close" aria-label="Close" data-icon="x"></button>
+        <div id="dialog"></div>
+      </div>
+    </div>
+    <div id="toast" hidden></div>
+    <script type="importmap">
+      { "imports": { "three": "/three.module.js" } }
+    </script>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

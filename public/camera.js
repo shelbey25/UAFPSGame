@@ -1,0 +1,326 @@
+import * as T from './three.module.js'
+import { breakup } from './materials.js'
+
+const vertexShader = `
+  varying vec2 v;
+  void main(){ v=uv; gl_Position=vec4(position.xy,0.,1.); }
+`
+const common = `
+  #include <packing>
+  varying vec2 v;
+  uniform mat4 inverseVP, shadowVP;
+  uniform sampler2D frame, zBuffer, occlusion;
+  uniform vec3 eye, sun;
+  uniform vec2 pixel;
+  vec3 reconstruct(vec2 uv,float depth){
+    vec4 p=inverseVP*vec4(uv*2.-1.,depth*2.-1.,1.);
+    return p.xyz/p.w;
+  }
+  float visibility(vec3 coord){
+    float z=unpackRGBAToDepth(texture2D(occlusion,coord.xy));
+    return step(coord.z-.00013,z);
+  }
+`
+// Quarter-area scattering buffer. March in light space through the cached
+// building / foliage shadow map, with denser aerosol near the ground.
+const volume =
+  common +
+  `
+  uniform sampler2D noiseTex;
+  uniform float time, fog;
+  void main(){
+    float depth=texture2D(zBuffer,v).r;
+    vec3 delta=reconstruct(v,depth)-eye;
+    float dist=length(delta);
+    vec3 ray=delta/max(.001,dist);
+    float reach=min(dist,184.);
+    if(depth>.999998)reach=75.;
+    vec3 stepSize=ray*(reach/12.);
+    float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+    vec3 p=eye+stepSize*jitter;
+    vec3 lightPos=(shadowVP*vec4(p,1.)).xyz;
+    vec3 lightStep=(shadowVP*vec4(stepSize,0.)).xyz;
+    float lit=0.,air=0.;
+    for(int j=0;j<12;j++){
+      float n=texture2D(noiseTex,p.xz*.019+time*vec2(.0021,.0007)).r;
+      float density=(.23+.77*exp(-max(0.,p.y)*.103))*(.33+1.36*n);
+      lit+=density*visibility(lightPos);
+      air+=density;
+      lightPos+=lightStep;p+=stepSize;
+    }
+    float mu=dot(ray,sun);
+    float rayleigh=.75*(1.+mu*mu);
+    float mie=.55/pow(1.49-1.40*mu,1.5);
+    float optical=air*reach/12.*.0057*fog;
+    float trans=exp(-optical);
+    vec3 tint=vec3(.275,.315,.38)*rayleigh;
+    tint+=vec3(1.,.55,.185)*(lit/max(.01,air))*(.55+.24*mie);
+    vec3 scattered=tint*(1.-trans);
+    // Low-pass the very bright sources before combining with the atmosphere.
+    vec3 bloom=vec3(0.);
+    for(int i=0;i<8;i++){
+      float a=float(i)*2.39996;
+      vec3 col=texture2D(frame,v+pixel*vec2(cos(a),sin(a))*(1.+float(i)*1.75)).rgb;
+      bloom+=clamp(col-1.22,0.,7.);
+    }
+    gl_FragColor=vec4(scattered+bloom*.009,trans);
+  }
+`
+
+const finish =
+  common +
+  `
+  uniform sampler2D haze, weapon, actorDepth;
+  uniform bool showWeapon;
+  uniform vec3 flare;
+  uniform float fringe, heat, blur, grain;
+  uniform mat4 previousVP, actorVP;
+  vec3 grade(vec3 c){
+    // Work in linear light before applying ACES. Cool the toe and retain gold in the shoulder.
+    float lum=dot(c,vec3(.2126,.7152,.0722));
+    vec3 tint=mix(vec3(.98,.95,1.05),vec3(1.12,.96,.78),smoothstep(.01,.98,lum));
+    vec3 graded=mix(vec3(lum),c,1.075)*tint;
+    return max(vec3(.0),graded+vec3(.002,.003,.005)*(1.-smoothstep(.0,.14,lum)));
+  }
+  float shadows(vec3 world){
+    vec3 p=(actorVP*vec4(world,1.)).xyz*.5+.5;
+    if(any(lessThan(p,vec3(.002)))||any(greaterThan(p,vec3(.998))))return 1.;
+    float shadow=0.;
+    for(int i=0;i<4;i++){
+      vec2 offset=(vec2(i%2,i/2)-.5)/1024.;
+      shadow+=step(texture2D(actorDepth,p.xy+offset).r+.0013,p.z);
+    }
+    float direct=visibility((shadowVP*vec4(world,1.)).xyz);
+    return 1.-shadow*(.046+.125*direct);
+  }
+  // Paired horizon taps cancel the local slope on flat ground.
+  float contact(vec3 pos){
+    float reach=distance(pos,eye);
+    if(reach>60.)return 1.;
+    float curvature=0.;
+    float radius=clamp(.22/(reach*pixel.y),2.,19.);
+    for(int i=0;i<5;i++){
+      vec2 off=pixel*vec2(cos(float(i)*1.883),sin(float(i)*1.883))*(radius*(.28+.17*float(i)));
+      float da=texture2D(zBuffer,v-off).r,db=texture2D(zBuffer,v+off).r;
+      vec3 a=reconstruct(v-off,da)-pos;
+      vec3 b=reconstruct(v+off,db)-pos;
+      float angle=max(0.,1.+dot(normalize(a),normalize(b))-.096);
+      float infacing=step(.0,dot(a+b,eye-pos));
+      float falloff=1.-smoothstep(.35,1.65,max(length(a),length(b)));
+      curvature+=angle*infacing*falloff;
+    }
+    return clamp(1.-curvature*.135,.56,1.);
+  }
+  float edgeLuma(vec3 c){
+    return sqrt(max(.0,dot(c,vec3(.299,.587,.114))));
+  }
+  // Detect contrast in perceptual light and smooth parallel to the edge.
+  vec3 antialias(vec3 c){
+    vec2 h=.55*pixel;
+    float a=edgeLuma(texture2D(frame,v-h).rgb);
+    float b=edgeLuma(texture2D(frame,v+vec2(h.x,-h.y)).rgb);
+    float d=edgeLuma(texture2D(frame,v+vec2(-h.x,h.y)).rgb);
+    float e=edgeLuma(texture2D(frame,v+h).rgb);
+    float m=edgeLuma(c);
+    float low=min(m,min(min(a,b),min(d,e)));
+    float high=max(m,max(max(a,b),max(d,e)));
+    if(high-low<max(.035,.136*high))return c;
+    vec2 tangent=vec2((a+b)-(d+e),(b+e)-(a+d));
+    tangent/=min(abs(tangent.x),abs(tangent.y))+.03125*(a+b+d+e)+.01;
+    vec2 axis=clamp(tangent,vec2(-6.),vec2(6.))*pixel;
+    vec3 inner=.5*(texture2D(frame,v-axis/6.).rgb+texture2D(frame,v+axis/6.).rgb);
+    vec3 wide=.5*inner+.25*(texture2D(frame,v-axis*.5).rgb+texture2D(frame,v+axis*.5).rgb);
+    float l=edgeLuma(wide);
+    return mix(c,l<low||l>high?inner:wide,.84);
+  }
+  vec3 sampleScene(vec3 pos,float depth){
+    vec3 c=texture2D(frame,v).rgb;
+    if(blur>0.){
+      vec4 prev=previousVP*vec4(pos,1.);
+      vec2 flow=(v-(prev.xy/max(prev.w,.001)*.5+.5))*blur;
+      flow*=min(1.,.019/max(length(flow),.00001));
+      if(length(flow)>pixel.x*.55){
+        float total=1.;
+        for(int i=1;i<=6;i++){
+          vec2 xy=v-flow*((float(i)-3.5)/6.);
+          float z=texture2D(zBuffer,xy).r;
+          float w=1.-smoothstep(.00015,.00025+(1.-depth)*.12,abs(z-depth));
+          c+=texture2D(frame,xy).rgb*w;total+=w;
+        }
+        return c/total;
+      }
+    }
+    return heat>.5?c:antialias(c);
+  }
+  void main(){
+    vec2 p=v-.5;float r=dot(p,p);
+    float depth=texture2D(zBuffer,v).r;
+    vec3 pos=reconstruct(v,depth);
+    vec3 c=sampleScene(pos,depth);
+    if(heat>.5){
+      float l=dot(c,vec3(.25,.55,.2));
+      c=c.r>.72&&c.b>.72&&c.g<.16?vec3(2.,.48,.045):vec3(.021,.074,.13)+vec3(.17,.31,.44)*l;
+    }else{
+
+      vec2 d=p*r*fringe;
+      if(fringe>0.){
+        c.r=mix(c.r,texture2D(frame,v+d).r,.36);
+        c.b=mix(c.b,texture2D(frame,v-d).b,.36);
+      }
+      if(depth<.999998)c*=shadows(pos)*contact(pos);
+      vec4 mist=texture2D(haze,v);
+      c=c*mist.a+mist.rgb;
+      if(showWeapon){
+        vec4 gun=texture2D(weapon,v);
+        c=c*(1.-gun.a)+gun.rgb;
+      }
+      vec2 f=flare.xy-.5;
+      float glow=.004/(.024+length(p-f))+
+        .09*(1.-smoothstep(.0,.045,length(p+.38*f)))+
+        .05*(1.-smoothstep(.0,.11,length(p+.84*f)));
+      c+=vec3(1.,.57,.23)*glow*flare.z;
+      c=grade(c);
+    }
+    c*=1.-.67*r;
+    gl_FragColor=vec4(c,1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    float noise=fract(52.982*fract(dot(gl_FragCoord.xy+grain,vec2(.06711056,.00583715))));
+    gl_FragColor.rgb+=(noise-.5)*.008;
+  }
+`
+function buffer(type, depth = false) {
+  const t = new T.WebGLRenderTarget(1, 1, { type, depthBuffer: depth })
+  if (depth) t.depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType)
+  return t
+}
+export class Optics {
+  constructor(r, arena) {
+    this.r = r
+    this.arena = arena
+    const type = r.extensions.has('EXT_color_buffer_float') ? T.HalfFloatType : T.UnsignedByteType
+    this.scene = buffer(type, true)
+    this.view = buffer(type, true)
+    this.haze = buffer(type)
+    const gl = r.getContext()
+    const samples = gl.getInternalformatParameter(
+      gl.RENDERBUFFER,
+      type === T.HalfFloatType ? gl.RGBA16F : gl.RGBA8,
+      gl.SAMPLES,
+    )
+    if (samples?.includes(4)) {
+      this.view.samples = 4
+      this.view.resolveDepthBuffer = false
+    }
+    this.dynamic = buffer(T.UnsignedByteType, true)
+    this.dynamic.setSize(1024, 1024)
+    this.sunCamera = new T.OrthographicCamera(-42, 42, 23, -23, 0.2, 149)
+    this.sunCamera.layers.set(2)
+    this.depth = new T.MeshDepthMaterial()
+    this.vp = new T.Matrix4()
+    this.uniforms = {}
+    const props = {
+      frame: this.scene.texture,
+      zBuffer: this.scene.depthTexture,
+      weapon: this.view.texture,
+      showWeapon: false,
+      haze: this.haze.texture,
+      actorDepth: this.dynamic.depthTexture,
+      actorVP: new T.Matrix4(),
+      previousVP: new T.Matrix4(),
+      inverseVP: new T.Matrix4(),
+      shadowVP: arena.light.shadow.matrix,
+      eye: new T.Vector3(),
+      sun: arena.sun,
+      pixel: new T.Vector2(),
+      noiseTex: breakup,
+      occlusion: null,
+      time: 0,
+      fog: 1,
+      flare: new T.Vector3(),
+      fringe: 0,
+      heat: 0,
+      blur: 0,
+      grain: 0,
+    }
+    for (const [name, value] of Object.entries(props)) this.uniforms[name] = { value }
+    const pass = (fragmentShader) =>
+      new T.ShaderMaterial({
+        uniforms: this.uniforms,
+        vertexShader,
+        fragmentShader,
+        depthTest: false,
+        depthWrite: false,
+      })
+    this.atmosphere = pass(volume)
+    this.grade = pass(finish)
+    this.quad = new T.Mesh(new T.PlaneGeometry(2, 2), this.grade)
+    this.quad.frustumCulled = false
+    this.post = new T.Scene()
+    this.post.add(this.quad)
+    this.reset()
+  }
+  reset() {
+    this.cut = true
+    this.lastEye = new T.Vector3(10000, 0, 0)
+  }
+  resize(w, h) {
+    if (w === this.scene.width && h === this.scene.height) return false
+    this.r.setSize(w, h, false)
+    this.scene.setSize(w, h)
+    this.view.setSize(w, h)
+    this.haze.setSize(Math.ceil(w / 2), Math.ceil(h / 2))
+    this.uniforms.pixel.value.set(1 / w, 1 / h)
+    this.reset()
+    return true
+  }
+  render(scene, c, vm, vcam, settings, dt, time, thermal, ads) {
+    const r = this.r,
+      u = this.uniforms,
+      sun = this.arena.sun,
+      sc = this.sunCamera
+    r.setClearColor(0, 0)
+    r.setRenderTarget(this.scene)
+    r.clear()
+    r.render(scene, c)
+    u.occlusion.value = this.arena.light.shadow.map.texture
+    // Only moving actor meshes are on layer two. The static 4K shadow map stays cached.
+    const center = c.getWorldDirection(new T.Vector3()).multiplyScalar(24).add(c.position)
+    center.y = 1.2
+    sc.position.copy(center).addScaledVector(sun, 75)
+    sc.lookAt(center)
+    sc.updateMatrixWorld()
+    u.actorVP.value.multiplyMatrices(sc.projectionMatrix, sc.matrixWorldInverse)
+    r.setRenderTarget(this.dynamic)
+    r.clear()
+    scene.overrideMaterial = this.depth
+    if (!thermal) r.render(scene, sc)
+    scene.overrideMaterial = null
+    // The previous MSAA resolve persists until a new weapon frame is drawn.
+    u.showWeapon.value = Boolean(vm)
+    if (vm) {
+      r.setRenderTarget(this.view)
+      r.clear()
+      r.render(vm, vcam)
+    }
+    this.vp.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)
+    u.inverseVP.value.copy(this.vp).invert()
+    u.eye.value.copy(c.position)
+    u.heat.value = Number(thermal)
+    u.time.value = time
+    u.fringe.value = settings.optics ? 0.0028 : 0
+    u.grain.value = (time * 17) % 64
+    u.fog.value = settings.fog ?? 1
+    const cut = this.cut || this.lastEye.distanceToSquared(c.position) > 5 || dt > 0.07
+    u.blur.value = cut || ads ? 0 : (settings.blur ?? 0.42) * Math.min(1, 0.01667 / Math.max(0.001, dt))
+    this.quad.material = this.atmosphere
+    r.setRenderTarget(this.haze)
+    if (!thermal) r.render(this.post, vcam)
+    this.quad.material = this.grade
+    r.setRenderTarget(null)
+    r.render(this.post, vcam)
+    u.previousVP.value.copy(this.vp)
+    this.lastEye.copy(c.position)
+    this.cut = false
+  }
+}
