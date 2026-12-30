@@ -74,7 +74,7 @@ export function hudBar(me, info) {
       ? 'Rover · Space to brake'
       : info.reload
         ? 'Reloading'
-        : kits[w].name + '  /  ' + mods[info.mod] + '  ·  V Aim',
+        : kits[w].name + '  /  ' + mods[info.mod] + '  ·  Hold V to aim',
   )
   ammo.classList.toggle('low', !driving && !info.reload && loaded <= kits[w].mag * 0.2)
   meter(ammo, driving ? me.speed / 29 : info.reload ? 1 - info.reload / info.total : loaded / kits[w].mag)

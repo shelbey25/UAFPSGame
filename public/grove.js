@@ -1,5 +1,5 @@
 import * as T from './three.module.js'
-import { buildings, streets, walks, rng } from './world.js'
+import { X, Z, buildings, streets, walks, rng } from './world.js'
 import { texture } from './materials.js'
 
 // Small twigs and leaves are alpha-tested. Branch and trunk forks are solid mesh.
@@ -104,7 +104,7 @@ export function vegetation(scene) {
     }
   }
   function tree(b, x, z) {
-    const far = Math.abs(x) > 158 || Math.abs(z) > 108
+    const far = Math.abs(x) > X || Math.abs(z) > Z
     const height = 6.9 + rand() * 3.85,
       rad = 3.1 + rand() * 1.94,
       tone = oak[Math.floor(rand() * oak.length)]
@@ -242,8 +242,8 @@ export function vegetation(scene) {
       ...walks,
     ]
     for (let i = 0; i < 34000; i++) {
-      const x = rand() * 296 - 148,
-        z = rand() * 196 - 98
+      const x = (rand() * 2 - 1) * (X - 10),
+        z = (rand() * 2 - 1) * (Z - 10)
       if (invalid.some(([a, b, w, d]) => Math.abs(x - a) < w * 0.5 && Math.abs(z - b) < d * 0.5)) continue
       const h = 0.07 + rand() * 0.141
       blades.push([

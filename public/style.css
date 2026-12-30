@@ -607,7 +607,7 @@ kbd {
 #tactical {
   flex-direction: column;
   background: #070c13ee;
-  --mw: min(91vw, 144vh, 1600px);
+  --mw: min(91vw, 129vh, 1600px);
 }
 .maphead,
 .mapbody,
@@ -668,6 +668,11 @@ kbd {
   letter-spacing: 0.1em;
   font-size: clamp(10px, 0.9vw, 14px);
   color: #c0c7d2;
+}
+.mapfoot .stairs {
+  color: #ffda82;
+  font-size: 1.4em;
+  vertical-align: -0.05em;
 }
 .mapfoot span:last-child {
   margin-left: auto;
@@ -880,6 +885,15 @@ kbd {
   font-size: 26px;
   line-height: 0.5;
   color: #8affdb;
+}
+.scanMarker {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  transform: translate(-50%, -100%) rotate(45deg);
+  border: 3px solid #ff3344;
+  background: #49041299;
+  box-shadow: 0 0 0 1px #190309, 0 0 7px #ff112999;
 }
 #feed {
   right: 2%;
@@ -1510,7 +1524,7 @@ kbd {
   backdrop-filter: blur(12px);
 }
 .dropPanel {
-  width: min(89vw, 132vh, 1340px);
+  width: min(89vw, 120vh, 1340px);
   padding: 3vh 0;
 }
 .dropHead,

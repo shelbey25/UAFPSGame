@@ -1,7 +1,7 @@
 import { plan } from './interiors.js'
 // Game coordinates are in arena metres, with north toward -Z.
 export const X = 158,
-  Z = 108,
+  Z = 132,
   LIMIT = 600,
   DURATION = 420,
   RADIUS = 10
@@ -42,11 +42,28 @@ export const kits = [
   },
 ]
 export const mods = ['Laser', 'Thermal', 'Stabilizer']
+// The six Point coordinates in Tuscaloosa-Tour.kmz, projected using the
+// local metres per degree in Tuscaloosa-Layout.txt. Use one horizontal
+// scale for the entire tour. Footprints and all other streets are game art.
+const longitude = -87.54632,
+  latitude = 33.2099
+function site(lon, lat) {
+  return { x: 9 + ((lon - longitude) * 93230) / 5, z: -56 - ((lat - latitude) * 110910) / 5 }
+}
+export const landmarks = {
+  chimes: site(longitude, latitude),
+  library: site(-87.54605, 33.21176),
+  museum: site(-87.54768, 33.21261),
+  smith: site(-87.5439, 33.21188),
+  coleman: site(-87.5397, 33.20276),
+  stadium: site(-87.55028, 33.20833),
+}
+const { chimes, library, museum, smith, coleman, stadium } = landmarks
 export const zones = [
   { name: 'The Strip', x: -111, z: 15 },
-  { name: 'Bryant-Denny', x: -58, z: 41 },
-  { name: 'Denny Chimes', x: 9, z: 3.2 },
-  { name: 'Gorgas Library', x: 9, z: -55 },
+  { name: 'Bryant-Denny', x: stadium.x - 7, z: stadium.z },
+  { name: 'Denny Chimes', x: chimes.x, z: chimes.z + 7 },
+  { name: 'Gorgas Library', x: library.x, z: library.z + 18 },
   { name: 'Fraternity Row', x: 112, z: 6 },
 ].map((v, i) => ({ ...v, id: 'ABCDE'[i] }))
 export const spawns = [
@@ -58,96 +75,104 @@ export const carPads = [
   [134, -31.8, -1.57],
   [-17, 16, 1.57],
   [64, -58, -1.57],
-  [-102, 61, 0],
-  [62, 79, 0],
+  [-102, 54, 0],
+  [104, 79, 0],
+  [-34, -58, -1.57],
+  [63, 53, 1.57],
 ]
 export const streets = [
-  [0, 16, 320, 10],
-  [-132, 0, 8, 220],
-  [-85, 61, 8, 92],
-  [-85, -50, 8, 132],
-  [-26, 0, 8, 218],
-  [55, 0, 8, 218],
-  [132, 0, 8, 218],
-  [1, 81, 318, 8],
-  [1, -92, 318, 8],
-  [1, -30, 318, 7],
-  [-55, -58, 138, 7],
-  [92, -58, 77, 7],
-  [1, 52, 54, 6],
-  [93, 52, 78, 6],
+  [0, 16, 316, 10],
+  [-134, 0, 8, 264],
+  [-89, 74, 8, 116],
+  [-26, 14, 8, 236],
+  [55, 30, 8, 204],
+  [132, -32, 8, 200],
+  [98, 92, 7, 80],
+  [0, 54, 316, 7],
+  [-30, 84, 256, 7],
+  [-91, -58, 134, 7],
+  [99, -58, 118, 7],
+  [-92, -102, 132, 7],
+  [1, -30, 54, 7],
+  [106, -30, 104, 7],
+  [99, -78, 118, 6],
+  [0, 123, 316, 6],
 ]
 export const walks = [
-  [9, -31, 5, 83],
-  [-4, -12, 45, 4],
-  [24, -12, 44, 4],
-  [-2, -46, 46, 4],
-  [30, -46, 40, 4],
-  [-58, 36, 12, 33],
-  [-108, -2, 5, 40],
+  // Walks edge the lawn. Leave the view from Chimes to the library open.
+  [chimes.x, -17, 4, 66],
+  [library.x, -84, 5, 8],
+  [0, -48, 52, 4],
+  [-6, -68, 3, 40],
+  [30, -68, 3, 40],
+  [17, -75, 78, 3],
+  [museum.x, -94, 3, 31],
+  [smith.x, -78, 4, 27],
+  [stadium.x, -51, 8, 14],
+  [stadium.x, 9, 8, 14],
+  [coleman.x, 69, 8, 31],
+  [-109, 13, 5, 33],
   [108, -1, 5, 35],
-  [12, 47, 5, 50],
-  [85, -40, 4, 130],
-  [-54, -12, 5, 46],
-  [31, -30, 3, 80],
-  [-11, -30, 3, 80],
-  [0, 0, 320, 0],
+  [11, 47, 5, 50],
+  [85, -39, 4, 128],
+  [-56, 52, 4, 76],
+  [32, 99, 5, 48],
 ]
 export const blocks = []
 function block(kind, x, z, w, d, h, name = '', rot = 0) {
   blocks.push({ kind, x, z, w, d, h, name, rot, l: x - w / 2, r: x + w / 2, t: z - d / 2, b: z + d / 2 })
 }
-block('chimes', 9, -3, 5.6, 5.6, 27, 'Denny Chimes')
-block('hall', 9, -76, 42, 19, 13, 'Gorgas Library')
-block('center', -48, -77, 40, 18, 12, 'Student Center')
-block('stadium', -58, 74, 49, 46, 25, 'Bryant-Denny Stadium', Math.PI)
+block('chimes', chimes.x, chimes.z, 5.6, 5.6, 35.052, 'Denny Chimes')
+block('hall', library.x, library.z, 42, 19, 13, 'Gorgas Library')
+block('house', museum.x, museum.z, 16, 13, 9, 'Gorgas House Museum')
+block('hall', smith.x, smith.z, 22, 16, 12, 'Smith Hall')
+block('coliseum', coleman.x, coleman.z, 42, 36, 15, 'Coleman Coliseum', Math.PI)
+block('stadium', stadium.x, stadium.z, 49, 46, 25, 'Bryant-Denny Stadium', Math.PI)
+block('center', -60, -81, 40, 18, 12, 'Student Center')
 for (const [x, z, w, d, h, n, r] of [
-  [-110, -3, 18, 14, 7, 'Rounders'],
-  [-124, -3, 9, 14, 8, 'Records'],
-  [-95, -3, 11, 14, 6, 'The Deli'],
-  [-114, 34, 27, 13, 7, 'The Strip', Math.PI],
-  [-96, 34, 8, 13, 7, 'Coffee', Math.PI],
-  [-54, -1, 32, 15, 11, 'Reese Hall'],
-  [-47, -43, 27, 14, 9, 'Ferguson Hall'],
-  [41, -44, 14, 17, 11, 'Woods Hall'],
-  [72, -74, 20, 14, 10, 'Smith Hall'],
-  [-107, -74, 24, 14, 11, 'Presidential'],
-  [33, 68, 24, 13, 10, 'Burke Hall', Math.PI],
-  [104, 67, 30, 13, 10, 'Moore Hall', Math.PI],
-  [-109, 92, 26, 12, 8, 'West Hall', Math.PI],
+  [-111, -3, 18, 14, 8, 'Rounders'],
+  [-125, -3, 9, 14, 8, 'Records'],
+  [-96, -3, 10, 14, 6, 'The Deli'],
+  [-114, 34, 27, 13, 8, 'The Strip', Math.PI],
+  [-96, 34, 6, 13, 7, 'Coffee', Math.PI],
+  [-54, 34, 32, 15, 11, 'Reese Hall', Math.PI],
+  [-48, 69, 27, 14, 9, 'Ferguson Hall'],
+  [41, -41, 14, 17, 11, 'Woods Hall'],
+  [-107, -79, 24, 14, 11, 'Presidential'],
+  [35, 68, 24, 13, 10, 'Burke Hall', Math.PI],
+  [79, 71, 25, 13, 10, 'Moore Hall', Math.PI],
+  [-109, 100, 26, 12, 8, 'West Hall', Math.PI],
   [37, -2, 14, 14, 10, 'Clark Hall'],
   [72, 33, 17, 14, 10, 'Arts Hall', Math.PI],
-  [-109, -44, 23, 13, 10, 'Bryant Hall'],
-  [-71, -19, 14, 11, 9, 'West Wing'],
-  [112, -75, 23, 14, 11, 'East Hall'],
+  [-110, -38, 23, 13, 10, 'Bryant Hall'],
+  [-55, -117, 25, 12, 9, 'West Wing'],
+  [107, -99, 23, 14, 11, 'East Hall'],
   [105, 34, 20, 14, 11, 'Recreation', Math.PI],
 ])
   block(x < -88 && z >= -4 && z <= 35 ? 'shop' : 'hall', x, z, w, d, h, n, r || 0)
-for (const x of [73, 95, 117])
-  for (const z of [-44, -10]) block('house', x, z, 16, 13, 8, 'Fraternity Row', 0)
+for (const x of [73, 95, 117]) for (const z of [-44, -10]) block('house', x, z, 16, 13, 8, 'Fraternity Row')
 for (const x of [-12, 10, 32]) block('house', x, 35, 16, 13, 9, 'Sorority Row', Math.PI)
-for (const x of [-11, 11]) block('house', x, 66, 16, 13, 8, 'Sorority Row')
-for (const x of [-145, 145]) for (const z of [-72, -5, 77]) block('hall', x, z, 12, 18, 10)
-for (const x of [0, 50, 75]) block('hall', x, 98, 17, 12, 11)
+for (const x of [-11, 11]) block('house', x, 69, 16, 13, 8, 'Sorority Row')
+for (const x of [-147, 145]) for (const z of [-94, -5, 36]) block('hall', x, z, 12, 18, 10)
+for (const x of [-67, -33, 0, 50, 75]) block('hall', x, 103, 17, 12, 11)
 // Low cover and taller supply stacks leave multiple sight lines through each zone.
 for (const [x, z, w, d, h] of [
   [-119, 7, 4, 2],
   [-103, 24, 5, 2],
   [-98, 8, 3, 3, 2.15],
   [-119, 24, 2, 3, 2.15],
-  [-93, -20, 5, 2],
+  [-98, -20, 5, 2],
   [-120, -21, 3, 3, 2],
-  [-122, 55, 2, 6],
+  [-122, 60, 2, 6],
   [-98, 70, 7, 2],
   [-77, 31, 3, 6],
-  [-64, 36, 2, 4, 2.15],
-  [-51, 45, 2, 6],
-  [-45, 28, 6, 2],
-
-  [-71, 48, 4, 2],
+  [-77, 46, 2, 4, 2.15],
+  [-34, 42, 2, 6],
+  [-52, 8, 6, 2],
+  [-77, 7, 4, 2],
   [-34, -19, 3, 3, 2.15],
-  [-47, 9, 6, 2],
-  [-61, 8, 4, 2, 2.15],
+  [-43, -49, 6, 2],
+  [-74, -51, 4, 2, 2.15],
   [-17, 5, 3, 3, 2.15],
   [-2, 6, 5, 2],
   [16, 5, 3, 3, 2.15],
@@ -158,13 +183,14 @@ for (const [x, z, w, d, h] of [
   [1, -21, 3, 2],
   [-17, -37, 6, 2],
   [-3, -45, 3, 3, 2.15],
-  [15, -49, 6, 2],
-  [2, -58, 2, 5],
-  [20, -60, 3, 3, 2.15],
-  [-15, -69, 2, 6],
-  [-72, -50, 3, 3, 2.15],
+  [17, -43, 6, 2],
+  [1, -58, 2, 5],
+  [21, -60, 3, 3, 2.15],
+  [-14, -69, 2, 6],
+  [3, -83, 3, 2, 2.15],
+  [25, -81, 5, 2],
   [-40, -64, 6, 2],
-  [-60, -61, 3, 2],
+  [-60, -65, 3, 2],
   [45, 8, 2, 3, 2.15],
   [66, 8, 5, 2],
   [83, 1, 3, 3, 2.15],
@@ -173,18 +199,18 @@ for (const [x, z, w, d, h] of [
   [120, 7, 3, 2],
   [123, 25, 3, 5],
   [91, 28, 3, 4, 2.15],
-  [92, 59, 2, 3],
-  [-22, 72, 2, 3],
+  [91, 61, 2, 3],
+  [-19, 79, 2, 3],
   [43, 47, 4, 2],
-  [15, 56, 3, 3, 2.15],
+  [15, 59, 3, 3, 2.15],
   [83, -21, 4, 2],
   [106, -23, 3, 3, 2.15],
-  [64, -37, 2, 5],
+  [62, -37, 2, 5],
   [115, -54, 4, 2],
-  [67, 73, 6, 2],
+  [117, 76, 6, 2],
+  [143, 72, 3, 4, 2.15],
   [89, -67, 4, 2],
-  [-109, 51, 4, 2],
-
+  [-109, 47, 4, 2],
   [42, -65, 2, 3],
   [72, 61, 3, 3, 2.15],
 ])
@@ -193,21 +219,21 @@ for (const [x, z, w, d] of [
   [-14, -8, 8, 1.5],
   [31, 8, 6, 1.5],
   [-15, -49, 1.5, 9],
-  [26, -43, 1.5, 9],
+  [26, -49, 1.5, 9],
   [15, -16, 5, 1.5],
   [-6, -24, 7, 1.5],
-  [-39, 37, 1.5, 9],
-  [-74, 39, 1.5, 9],
-  [-73, -76, 2, 11],
+  [-36, -38, 1.5, 9],
+  [-81, 39, 1.5, 9],
+  [-85, -76, 2, 11],
   [84, -7, 1.5, 11],
   [60, 40, 1.5, 12],
-  [96, 43, 10, 2],
+  [96, 45, 10, 2],
   [-5, 25, 10, 2],
   [26, 25, 10, 2],
   [-111, 69, 13, 2],
-  [-117, -53, 5, 2],
-  [17, 75, 6, 2],
-  [78, 70, 2, 10],
+  [-117, -51, 5, 2],
+  [17, 78, 6, 2],
+  [108, 70, 2, 10],
 ])
   block('hedge', x, z, w, d, 1.32)
 export function rng(seed) {
@@ -216,6 +242,9 @@ export function rng(seed) {
 const rand = rng(379)
 function placeTree(x, z) {
   if (
+    (Math.abs(x - coleman.x) < 15 && z > 65 && z < coleman.z) ||
+    (z < chimes.z && z > library.z && x > -5 && x < 27) ||
+    walks.some(([a, b, w, d]) => Math.abs(x - a) < w / 2 && Math.abs(z - b) < d / 2) ||
     blocks.some((b) => x > b.l - 2.4 && x < b.r + 2.4 && z > b.t - 2.4 && z < b.b + 2.4) ||
     streets.some(([a, b, w, d]) => Math.abs(x - a) < w / 2 + 1 && Math.abs(z - b) < d / 2 + 1) ||
     zones.some((p) => Math.hypot(x - p.x, z - p.z) < 9) ||
@@ -229,12 +258,15 @@ for (let x = -150; x <= 150; x += 14) {
   placeTree(x, 8)
   placeTree(x + 3, 24)
 }
-for (let x of [-19, -6, 23, 47]) for (let z = -62; z < 4; z += 12) placeTree(x, z)
-for (let i = 0; i < 180; i++) placeTree(Math.round(rand() * 302 - 151), Math.round(rand() * 200 - 100))
+for (let x of [-18, -3, 28, 47]) for (let z = -86; z < 4; z += 12) placeTree(x, z)
+for (let i = 0; i < 240; i++) placeTree(Math.round(rand() * 302 - 151), Math.round(rand() * 248 - 124))
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 export const buildings = blocks.filter((o) => !['tree', 'cover', 'hedge'].includes(o.kind))
-for (const o of buildings) o.plan = plan(o)
+for (const o of buildings) {
+  o.plan = plan(o)
+  o.porch = Math.max(o.h - 1.65, (o.plan.stairs?.top || 0) + 3.31)
+}
 // Colliders for visible consoles and architectural columns outside the shell.
 const solids = [...blocks]
 function post(x, z, w, d, h) {
@@ -256,34 +288,77 @@ for (const o of buildings) {
         o.z + (o.rot ? -1 : 1) * (o.d / 2 + 1.35),
         0.66,
         0.66,
-        o.h - 1.65,
+        o.porch,
       )
   }
 }
 export const indoors = (x, z) => buildings.find((o) => x > o.l && x < o.r && z > o.t && z < o.b)
 export const overlaps = (b, x, z, r) => x > b.l - r && x < b.r + r && z > b.t - r && z < b.b + r
-// Keep the large exterior boxes as a broad phase for shots and foot collision.
-function floorAt(x, z, r, y) {
-  let h = 0
-  for (const o of solids) {
-    if (!overlaps(o, x, z, r)) continue
-    if (!o.plan) h = Math.max(h, o.h)
-    else for (const b of o.plan.parts) if (b.base <= y && overlaps(b, x, z, r)) h = Math.max(h, b.h)
-  }
-  return h
+// The navigation grid casts many short rays. Cache nearby shells once and
+// only expand the interior parts of a building when its bounds overlap.
+const cellSize = 12,
+  margin = 3
+const columns = Math.ceil((2 * X) / cellSize),
+  rows = Math.ceil((2 * Z) / cellSize)
+const cells = Array.from({ length: columns * rows }, (_, i) => {
+  const x = (i % columns) * cellSize - X,
+    z = Math.floor(i / columns) * cellSize - Z
+  return solids.filter(
+    (o) =>
+      o.r >= x - margin && o.l <= x + cellSize + margin && o.b >= z - margin && o.t <= z + cellSize + margin,
+  )
+})
+function nearby(x, z, reach) {
+  if (reach > margin || Math.abs(x) >= X || Math.abs(z) >= Z) return solids
+  return cells[Math.floor((x + X) / cellSize) + columns * Math.floor((z + Z) / cellSize)]
 }
+// Point-height test used for projectiles, spawn checks and route nodes.
 export function free(x, z, r = 0.46, y = 0, extra = []) {
   if (Math.abs(x) >= X - r || Math.abs(z) >= Z - r) return false
-  for (const o of solids) {
+  for (const o of nearby(x, z, r)) {
     if (y >= o.h || !overlaps(o, x, z, r)) continue
     if (!o.plan) return false
     for (const b of o.plan.parts) if (y >= b.base && y < b.h && overlaps(b, x, z, r)) return false
   }
-  return !extra.some((b) => y < b.h && overlaps(b, x, z, r))
+  return !extra.some((b) => y >= (b.base || 0) && y < b.h && overlaps(b, x, z, r))
+}
+
+const bodyHeight = 1.98,
+  stepHeight = 0.24
+// Return the gap containing the player's feet. Sweep between its floor and
+// ceiling, so jumps and long falls can't tunnel through thin floor slabs.
+// Snapshots round to millimetres; tolerate that rounding on the treads.
+function clearance(x, z, r, y, extra, stepping = false) {
+  if (Math.abs(x) >= X - r || Math.abs(z) >= Z - r) return null
+  let floor = 0,
+    ceiling = Infinity
+  function include(b) {
+    if (b.h <= y + 0.00051 || (stepping && b.type === 'tread' && b.h <= y + stepHeight))
+      floor = Math.max(floor, b.h)
+    else ceiling = Math.min(ceiling, b.base || 0)
+  }
+  for (const o of nearby(x, z, r)) {
+    if (!overlaps(o, x, z, r)) continue
+    if (!o.plan) include(o)
+    else for (const b of o.plan.parts) if (overlaps(b, x, z, r)) include(b)
+  }
+  for (const b of extra) if (overlaps(b, x, z, r)) include(b)
+  if (Math.max(y, floor) + bodyHeight > ceiling + 1e-6) return null
+  return { floor, ceiling }
+}
+export function groundAt(p) {
+  return clearance(p.x, p.z, 0.46, p.y, [])?.floor ?? 0
 }
 export function move(p, dx, dz, r = 0.46, extra = []) {
-  if (free(p.x + dx, p.z, r, p.y, extra)) p.x += dx
-  if (free(p.x, p.z + dz, r, p.y, extra)) p.z += dz
+  function axis(x, z) {
+    const space = clearance(x, z, r, p.y, extra, p.ground)
+    if (!space) return
+    p.x = x
+    p.z = z
+    if (p.ground && Math.abs(space.floor - p.y) <= stepHeight) p.y = space.floor
+  }
+  if (dx) axis(p.x + dx, p.z)
+  if (dz) axis(p.x, p.z + dz)
 }
 export function stepFoot(p, input, dt, extra = []) {
   let { f, s, yaw, run, aim, crouch } = input
@@ -297,22 +372,17 @@ export function stepFoot(p, input, dt, extra = []) {
     p.vy = 7.6
     p.ground = false
   }
+  const space = clearance(p.x, p.z, 0.46, p.y, extra)
+  if (!space) return
   p.vy -= 19 * dt
-  const room = indoors(p.x, p.z)
-  const ceiling = room ? (room.kind === 'stadium' ? 5.5 : room.plan.ceiling) - 1.98 : Infinity
-  const next = Math.min(ceiling, p.y + p.vy * dt)
-  if (next === ceiling) p.vy = Math.min(0, p.vy)
-  if (next <= 0 || (p.vy <= 0 && !free(p.x, p.z, 0.46, next, extra))) {
-    p.y = next <= 0 ? 0 : floorAt(p.x, p.z, 0.46, next)
-    p.ground = true
-    p.vy = 0
-  } else {
-    p.y = next
-    p.ground = false
-  }
+  const maxY = space.ceiling - bodyHeight
+  p.y = clamp(p.y + p.vy * dt, space.floor, maxY)
+  p.ground = p.y === space.floor
+  if (p.ground || p.y === maxY) p.vy = 0
   move(p, (a * f + c * s) * k, (-c * f + a * s) * k, 0.46, extra)
 }
 export function rayWall(x, y, z, dx, dy, dz, max, pad = 0, boxes = solids) {
+  if (boxes === solids) boxes = nearby(x, z, pad + max * Math.max(Math.abs(dx), Math.abs(dz)))
   let hit = max
   const ix = 1 / (dx || 1e-9),
     iy = 1 / (dy || 1e-9),

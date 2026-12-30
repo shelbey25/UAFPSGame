@@ -76,8 +76,23 @@ export function interiors(scene, materials, Batch, buildings) {
     const { x, z, w, d, kind, plan } = o
     const { entry, ceiling: H } = plan
     const stadium = kind === 'stadium',
-      tower = kind === 'chimes',
-      hall = kind === 'hall'
+      tower = kind === 'chimes'
+    if (kind === 'coliseum') {
+      for (const part of plan.parts)
+        if (['upper', 'shell', 'lintel'].includes(part.type))
+          shell.box(
+            part.x,
+            (part.base + part.h) / 2,
+            part.z,
+            part.w,
+            part.h - part.base,
+            part.d,
+            0xffe7d7,
+            'brick',
+          )
+      for (const [px, pz, py] of plan.lights) lamps.push(new T.Vector3(px, py, pz))
+      continue
+    }
     const b = new Batch(),
       soft = new Batch(true)
     const accent = kind === 'house' ? 0x22463e : kind === 'shop' ? 0x323038 : 0x335052
@@ -86,8 +101,9 @@ export function interiors(scene, materials, Batch, buildings) {
       D = d / 2
     if (!stadium) {
       b.box(x, 0.047, z, w - 0.64, 0.04, d - 0.64, plank ? 0xf6d7bc : 0xefdecd, plank ? 'wood' : 'concrete')
-      b.box(x, H - 0.054, z, w - 0.72, 0.11, d - 0.72, ivory)
+      if (!plan.stairs) b.box(x, H - 0.054, z, w - 0.72, 0.11, d - 0.72, ivory)
       for (let i = -D + 1.4; i < D - 0.35; i += 2.55) {
+        if (plan.stairs && Math.abs(i) < plan.stairs.d / 2 + 0.2) continue
         b.box(x, H - 0.142, z + i, w - 0.65, 0.085, 0.125, wood, 'wood')
         b.box(x, H - 0.195, z + i, w - 0.64, 0.016, 0.086, brass, 'iron')
       }
@@ -177,13 +193,92 @@ export function interiors(scene, materials, Batch, buildings) {
         b.box(x + side * (W - 0.47), 1.12, z, 0.074, 0.064, d - 0.82, wood, 'wood')
       }
     }
+    if (plan.stairs) {
+      const { x: sx, top, roof, d: run, w: width } = plan.stairs
+      // The arrows are visible from both entrances. The runner and brass
+      // edge continue up the steps to make the walkable route easy to read.
+      signs('↑   Floor 2', sx, H - 0.44, z + run / 2 + 0.04, 0, 2.16)
+      signs('Stairs   →', sx - width / 2 - 0.18, 2.25, z, -Math.PI / 2, 2.25)
+      signs('↓   Floor 1', sx, top + 0.55, z + run / 2 - 0.02, Math.PI, 2)
+      b.box(sx, H - 0.45, z + run / 2, 2.28, 0.51, 0.07, dark)
+      b.box(sx, H - 0.73, z + run / 2, 2.06, 0.038, 0.064, 0xffdc97, 'lamp')
+      lamps.push(new T.Vector3(sx, H - 0.92, z + run / 2 + 0.1))
+      b.box(x, roof - 0.042, z, w - 0.74, 0.09, d - 0.74, ivory)
+      b.box(x, top + 0.017, z, 2.78, 0.02, d - 1.36, claret, 'paint')
+      for (const s of [-1, 1]) {
+        b.box(x + s * 1.27, top + 0.03, z, 0.035, 0.012, d - 1.5, brass)
+        b.box(x + s * (W - 0.42), (roof + top) / 2, z, 0.06, roof - top, d - 0.8, ivory)
+        b.box(x + s * (W - 0.46), top + 0.48, z, 0.08, 0.95, d - 0.8, accent)
+        b.box(x + s * (W - 0.48), top + 0.97, z, 0.11, 0.08, d - 0.8, wood, 'wood')
+        b.box(
+          sx + s * (width / 2 - 0.11),
+          top / 2 + 0.94,
+          z,
+          0.084,
+          0.084,
+          Math.hypot(run, top),
+          brass,
+          'iron',
+          0,
+          Math.atan2(top, run),
+        )
+        for (const t of [-1, 1])
+          b.box(
+            sx + s * (width / 2 - 0.06),
+            top * (0.5 - t * 0.38) + 0.87,
+            z + run * t * 0.38,
+            0.14,
+            0.1,
+            0.08,
+            dark,
+            'iron',
+          )
+      }
+      for (let i = -D + 1.5; i < D - 0.4; i += 3.1)
+        b.box(x, roof - 0.13, z + i, w - 0.7, 0.09, 0.13, wood, 'wood')
+    }
     for (const part of plan.parts) {
       const { x: a, z: c, w: u, d: v, h, base, dir: k, type } = part
       if (['shell', 'upper', 'lintel', 'pier', 'deck'].includes(type)) {
         shell.box(a, (base + h) / 2, c, u, h - base, v, kind === 'center' ? 0xf5f5f5 : 0xffe7d7, 'brick')
         continue
       }
-      if (type === 'partition') {
+      if (type === 'slab') {
+        shell.box(a, (base + h) / 2, c, u, h - base, v, ivory)
+        b.box(a, h - 0.018, c, u - 0.01, 0.045, v - 0.01, 0xebd0b5, 'wood')
+      } else if (type === 'sill' || type === 'jamb') {
+        if (type === 'sill') {
+          shell.box(a, (base + h) / 2, c, u, h - base, v, 0xffe7d7, 'brick')
+          shell.box(a, h - 0.045, c, u, 0.105, v + 0.26, ivory)
+          shell.box(a, h + 1.72, c, u, 0.14, v + 0.18, ivory)
+          b.box(a, h - 0.54, c - Math.sign(c - z) * 0.22, u, 0.86, 0.1, accent)
+        } else shell.box(a, (base + h) / 2, c, u + 0.035, h - base, v + 0.095, ivory)
+      } else if (type === 'tread') {
+        shell.box(a, h / 2, c, u, h, v, wood, 'wood')
+        b.box(a, h + 0.008, c, 1.46, 0.016, v, claret, 'paint')
+        b.box(a, h - 0.026, c + v / 2, u, 0.035, 0.048, brass, 'iron')
+        for (const side of [-1, 1]) b.box(a + side * 0.68, h + 0.018, c, 0.034, 0.01, v, brass)
+      } else if (type === 'stairwall' || type === 'rail') {
+        shell.box(a, (base + h) / 2, c, u, h - base, v, accent)
+        b.box(a, h - 0.036, c, u + 0.065, 0.095, v + 0.066, wood, 'wood')
+        b.box(a, h - 0.18, c, u + 0.026, 0.036, v + 0.026, brass, 'iron')
+        if (type === 'stairwall') {
+          b.box(a + k * 0.092, 0.51, c, 0.04, 1.02, v, wood, 'wood')
+          b.box(a + k * 0.106, 1.04, c, 0.06, 0.061, v, brass)
+        }
+      } else if (type === 'cabinet') {
+        shell.box(a, (base + h) / 2, c, u - 0.06, h - base, v - 0.06, wood, 'wood')
+        b.box(a, h - 0.06, c, u, 0.12, v, ivory)
+        for (const side of [-1, 1]) {
+          for (let i = 0; i < Math.round(u); i++) {
+            const cx = a + u * ((i + 0.5) / Math.round(u) - 0.5)
+            for (const y of [base + 0.33, base + 0.8]) {
+              b.box(cx, y, c + (side * v) / 2, u / Math.round(u) - 0.06, 0.44, 0.064, 0x71422f, 'wood')
+              b.box(cx, y, c + side * (v / 2 + 0.05), 0.21, 0.045, 0.052, brass, 'iron')
+            }
+          }
+        }
+      } else if (type === 'partition') {
         b.box(a, H / 2, c, u, H, v, ivory)
         b.box(a, 0.57, c, u + 0.02, 1.07, v + 0.02, accent)
         for (let y of [0.14, 1.11, H - 0.24]) b.box(a, y, c, u + 0.066, 0.1, v + 0.066, wood, 'wood')
@@ -209,15 +304,17 @@ export function interiors(scene, materials, Batch, buildings) {
         b.box(a + k * 2.7, 9.35, c, 0.2, 8.27, v, dark)
       } else if (type === 'shelf' || type === 'bar') {
         const bar = type === 'bar'
-        b.box(a, 0.5 * h, c, 0.29, h, v - 0.09, 0x794e37, 'wood')
-        for (const side of [-1, 1]) b.box(a, h / 2, c + side * (v / 2 - 0.04), u, h, 0.08, wood, 'wood')
+        const height = h - base
+        b.box(a, base + height / 2, c, 0.29, height, v - 0.09, 0x794e37, 'wood')
+        for (const side of [-1, 1])
+          b.box(a, base + height / 2, c + side * (v / 2 - 0.04), u, height, 0.08, wood, 'wood')
         for (let j = 0; j <= 5; j++) {
-          const y = 0.12 + ((h - 0.16) * j) / 5
+          const y = base + 0.12 + ((height - 0.16) * j) / 5
           b.box(a, y, c, u - 0.014, 0.068, v - 0.14, 0xe5bc91, 'wood')
           if (j === 5) continue
           for (let f = -v / 2 + 0.17; f < v / 2 - 0.12; f += bar ? 0.26 : 0.137) {
             const tint = [0x8c3140, 0x39565b, 0x573a32, 0xc7834b, 0x2f3c54, 0x777354][Math.floor(rand() * 6)]
-            const tall = ((0.65 + 0.25 * rand()) * (h - 0.16)) / 5
+            const tall = ((0.65 + 0.25 * rand()) * (height - 0.16)) / 5
             if (bar) {
               b.cyl(a - k * 0.23, y + 0.154, c + f, 0.138, 0.27, tint, 'iron')
               b.cyl(a - k * 0.23, y + 0.324, c + f, 0.069, 0.12, brass, 'iron')
@@ -284,8 +381,7 @@ export function interiors(scene, materials, Batch, buildings) {
           )
       }
     }
-    for (const [px, pz] of plan.lights) {
-      const y = H - 0.45
+    for (const [px, pz, y = H - 0.45] of plan.lights) {
       b.cyl(px, y + 0.15, pz, 0.066, 0.49, dark, 'iron')
       b.cyl(px, y, pz, 0.96, 0.164, dark, 'iron')
       b.cyl(px, y - 0.11, pz, 0.87, 0.084, 0xffe7b5, 'lamp')

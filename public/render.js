@@ -6,7 +6,7 @@ import { texture, assetTasks } from './materials.js'
 import { Optics } from './camera.js'
 import { Particles } from './particles.js'
 import { firearm, operator, rover, palette } from './models.js'
-import { distance, rayWall, clamp, stepFoot, carCover, separateCars } from './world.js'
+import { distance, rayWall, clamp, stepFoot, groundAt, carCover, carPads, separateCars } from './world.js'
 
 const vec = (...a) => new T.Vector3(...a)
 const mix = T.MathUtils.lerp
@@ -90,7 +90,7 @@ export class Renderer {
       return { root, levels, base }
     })
     const car = rover()
-    this.cars = Array.from({ length: 6 }, () => {
+    this.cars = Array.from({ length: carPads.length }, () => {
       const v = car.root.clone()
       v.traverse((o) => {
         if (o.isMesh) o.layers.enable(2)
@@ -209,7 +209,7 @@ export class Renderer {
     } else if (f.type === 'flash' || f.type === 'trap')
       this.particles.emit(vec(f.x, f.y, f.z), 'blast', this.t)
     else if (['emp', 'wave', 'field'].includes(f.type)) this.devices.pulse(f)
-    else if (f.type === 'damage') this.particles.emit(vec(f.x, 1.17, f.z), 'hit', this.t)
+    else if (f.type === 'damage') this.particles.emit(vec(f.x, f.y + 1.17, f.z), 'hit', this.t)
   }
   project(x, y, z) {
     const p = vec(x, y, z).project(this.camera)
@@ -287,7 +287,7 @@ export class Renderer {
         legs[i].rotation.x = stride * (i ? 0.55 : -0.55) + knee * 0.46 + crouch * 1.98
         knees[i].rotation.x = -knee * 1.12 - crouch * 3.86
       }
-      base.position.y = 0.065 - u.y
+      base.position.y = 0.095 + groundAt(u) - u.y
       for (const [o, m] of meshes) o.material = thermal ? this.hot : m
     }
     for (const car of s.cars) {

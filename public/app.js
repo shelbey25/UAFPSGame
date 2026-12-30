@@ -53,7 +53,6 @@ let state,
   toastTimer
 let fallback = false,
   active = false,
-  ads = false,
   firing = false,
   yaw = 0,
   pitch = 0,
@@ -67,6 +66,7 @@ let fallback = false,
   noticeUntil = 0
 const playing = () =>
   active && state?.winner === null && !state.units[team].dead && !dialog && $('tactical').hidden
+const aiming = () => playing() && state.units[team].car < 0 && (keys.has('KeyV') || keys.has('Mouse2'))
 const send = (m) => {
   if (ws?.readyState === 1) ws.send(JSON.stringify(m))
 }
@@ -143,8 +143,8 @@ function panel(id, title, contents) {
 const ctrlRows = [
   ['W A S D', 'Move / drive'],
   ['Mouse', 'Look · Drag if unlocked'],
-  ['Click / V', 'Fire / toggle aim'],
-  ['RMB', 'Hold to aim (optional)'],
+  ['Left click', 'Fire'],
+  ['V / RMB', 'Hold to aim'],
   ['Shift', 'Sprint'],
   ['Space', 'Jump / brake'],
   ['Ctrl / C', 'Crouch'],
@@ -285,7 +285,7 @@ function lobby(m) {
 function clearInput() {
   motor(null)
   keys.clear()
-  ads = firing = drag = false
+  firing = drag = false
   hide('scoresheet')
   if (active) sendInput()
 }
@@ -395,7 +395,7 @@ function drawOrders() {
   if (!active) {
     html(
       'orders',
-      '<h3>Control terminals</h3><p>Hold E at a terminal for 8 seconds to secure a checkpoint. Each checkpoint earns one point per second. Reach 600 points, lead at seven minutes, or eliminate a team with no checkpoints.</p><p>Collect ammo with B or update your equipment with L at a friendly terminal. Use this map during a match to direct individual teammates.</p>' +
+      '<h3>Control terminals</h3><p>Hold E at a terminal for 8 seconds to secure a checkpoint. Each checkpoint earns one point per second. Reach 600 points, lead at seven minutes, or eliminate a team with no checkpoints.</p><p>Collect ammo with B or update your equipment with L at a friendly terminal. Gold steps mark stairs. Walk up to reach the second floor. During a match, click the map to direct teammates.</p>' +
         btn('close', 'Back to play', true),
     )
     return
@@ -563,7 +563,7 @@ function input() {
     pitch,
     f: +held('KeyW') - held('KeyS'),
     s: +held('KeyD') - held('KeyA'),
-    aim: ads && on,
+    aim: aiming(),
     use: !!held('KeyE'),
     fire: firing && on,
     run: held('ShiftLeft') || held('ShiftRight'),
@@ -571,8 +571,16 @@ function input() {
     crouch: held('KeyC') || held('ControlLeft'),
   }
 }
+function showAim(ads) {
+  hide('scope', !ads || state.units[team].weapon !== 1 || !!state.me.reload)
+  $('aim').classList.toggle('ads', ads)
+}
 function sendInput() {
-  if (active) send(input())
+  if (!active) return
+  const i = input()
+  // Reflect press and release locally, even between server snapshots.
+  showAim(i.aim)
+  send(i)
 }
 setInterval(sendInput, 1000 / 30)
 function chooseSpawn(id) {
@@ -622,7 +630,6 @@ window.onkeydown = (e) => {
   keys.add(k)
   const item = ['KeyQ', 'KeyF', 'KeyZ'].indexOf(k)
   if (item !== -1) send({ type: 'item', id: state.me.gear[item] })
-  if (k === 'KeyV') ads = !ads
   if (k === 'KeyL') {
     refit()
     return
@@ -654,17 +661,17 @@ $('view').onmousedown = (e) => {
     if (e.button === 0 && !fallback) return
   }
   if (e.button === 0) firing = true
-  if (e.button === 2) ads = true
+  if (e.button === 2) keys.add('Mouse2')
   sendInput()
 }
 document.onmouseup = (e) => {
   if (e.button === 0) firing = drag = false
-  if (e.button === 2) ads = false
+  if (e.button === 2) keys.delete('Mouse2')
   sendInput()
 }
 document.onmousemove = (e) => {
   if (!playing() || (!document.pointerLockElement && !drag)) return
-  const sens = settings.sensitivity * 0.0021 * (ads ? (state.units[team].weapon === 1 ? 0.25 : 0.63) : 1)
+  const sens = settings.sensitivity * 0.0021 * (aiming() ? (state.units[team].weapon === 1 ? 0.25 : 0.63) : 1)
   yaw = (yaw + e.movementX * sens) % (Math.PI * 2)
   pitch = clamp(pitch - e.movementY * sens, -1.45, 1.45)
 }
@@ -806,7 +813,6 @@ function update(m) {
     pitch = me.pitch
   }
   state = m
-  if (me.dead || me.car >= 0) ads = false
   if (prev?.dead && !me.dead) {
     note('Redeployed · Full magazines', 2)
     renderer?.reset()
@@ -905,7 +911,8 @@ function update(m) {
   if (!$('scoresheet').hidden) html('scoresheet', scores(m))
   const info = m.me,
     car = me.car >= 0,
-    near = m.cars.some((v) => v.driver < 0 && distance(me, v) < 5)
+    ads = aiming(),
+    near = me.y <= 1.2 && m.cars.some((v) => v.driver < 0 && distance(me, v) < 5)
   const cap = m.zones.find((z) => distance(z, me) < RADIUS)
   html(
     'score',
@@ -980,16 +987,15 @@ function update(m) {
   )
   html('banner', m.time < 0 ? teams[team] + '  /  ' + Math.ceil(-m.time) : '')
   $('flash').style.opacity = Math.min(info.flash, 1) * (settings.reduce ? 0.3 : 1)
-  hide('scope', !ads || me.weapon !== 1 || !!info.reload || !!me.dead || car)
+  showAim(ads)
   hide('aim', car || !!me.dead)
-  $('aim').classList.toggle('ads', ads)
   motor(car && playing() ? me.speed : null)
   if (me.speed > 1 && !me.dead && !car && lastState > step) {
     sound('step')
     step = lastState + Math.max(250, 520 - me.speed * 30)
   }
 }
-function labels() {
+function labels(ads) {
   const me = state.units[team]
   const points = []
   const seen = []
@@ -1014,13 +1020,21 @@ function labels() {
     )
   }
   for (const box of state.drops) {
-    if (distance(box, me) > 12 || ads || me.dead) continue
-    const p = renderer.project(box.x, 1.16, box.z)
+    if (distance(box, me) > 12 || Math.abs(box.y - me.y) > 2 || ads || me.dead) continue
+    const p = renderer.project(box.x, box.y + 1, box.z)
     if (p)
       points.push('<div class="supplyMarker" style="left:' + p[0] + 'px;top:' + p[1] + 'px">+ Ammo</div>')
   }
   for (const u of state.units) {
-    if (u.id === team || u.dead || u.team !== team || distance(u, me) > 55) continue
+    if (u.id === team || u.dead) continue
+    if (u.team !== team) {
+      if (!u.reveal) continue
+      const height = u.car >= 0 ? 2.5 : u.crouch ? 1.65 : 2.16
+      const p = renderer.project(u.x, u.y + height, u.z)
+      if (p) points.push('<div class="scanMarker" style="left:' + p[0] + 'px;top:' + p[1] + 'px"></div>')
+      continue
+    }
+    if (distance(u, me) > 55) continue
     const p = renderer.project(u.x, u.y + 2.16, u.z)
     if (p) points.push('<div class="friendly" style="left:' + p[0] + 'px;top:' + p[1] + 'px">⌄</div>')
   }
@@ -1035,6 +1049,6 @@ function frame(now) {
   renderer.draw(state, team, i, settings, dt, (now - lastState) * 0.001)
   mapDraw($('radar'), state, team, yaw, true)
   html('notice', now < noticeUntil ? notice : '')
-  labels()
+  labels(i.aim)
 }
 requestAnimationFrame(frame)

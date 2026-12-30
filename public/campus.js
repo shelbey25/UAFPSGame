@@ -1,7 +1,7 @@
 import { interiors } from './furnish.js'
 import { REACH } from './rules.js'
 import * as T from './three.module.js'
-import { X, Z, blocks, streets, walks, zones, buildings } from './world.js'
+import { X, Z, blocks, streets, walks, zones, buildings, free, indoors, rng } from './world.js'
 
 import { campusMaterials, texture, lightCampus } from './materials.js'
 import { vegetation } from './grove.js'
@@ -141,6 +141,64 @@ class Ground extends Batch {
         )
   }
 }
+
+// A single court texture keeps the hardwood seams and curved lines coplanar.
+function paintCourt(g, w, h) {
+  const rand = rng(1829)
+  g.fillStyle = '#871d30'
+  g.fillRect(0, 0, w, h)
+  g.translate(w / 2, h / 2)
+  g.scale(w / 30, h / 17)
+  g.save()
+  g.beginPath()
+  g.rect(-14, -7.5, 28, 15)
+  g.clip()
+  for (let j = -50; j < 50; j++) {
+    for (let x = -14 - rand() * 2; x < 14; x += 2) {
+      g.fillStyle = `hsl(${30 + 6 * rand()} 58% ${64 + rand() * 11}%)`
+      g.fillRect(x, j * 0.15, 2.02, 0.17)
+      g.fillStyle = '#6c482a56'
+      g.fillRect(x, j * 0.15, 2, 0.013)
+    }
+  }
+  g.restore()
+  g.strokeStyle = '#fff3dc'
+  g.lineWidth = 0.08
+  g.strokeRect(-14, -7.5, 28, 15)
+  g.fillStyle = '#932338'
+  g.fillRect(-0.04, -7.5, 0.08, 15)
+  g.beginPath()
+  g.arc(0, 0, 2, 0, 2 * Math.PI)
+  g.fill()
+  g.stroke()
+  for (const side of [-1, 1]) {
+    g.rotate(Math.PI)
+    g.fillStyle = '#96263a'
+    g.fillRect(-14, -2.42, 5.8, 4.84)
+    g.strokeRect(-14, -2.42, 5.8, 4.84)
+    g.beginPath()
+    g.arc(-8.2, 0, 1.8, 0, 2 * Math.PI)
+    g.stroke()
+    g.strokeStyle = '#872538'
+    g.beginPath()
+    g.moveTo(-14, -6.4)
+    g.arc(-12.5, 0, 6.4, -Math.PI / 2, Math.PI / 2)
+    g.lineTo(-14, 6.4)
+    g.stroke()
+    g.strokeStyle = '#fff3dc'
+    g.fillStyle = '#fff3dc'
+    g.textAlign = 'center'
+    g.font = 'bold 0.72px Georgia'
+    g.fillText(side < 0 ? 'COLEMAN COLISEUM' : 'CRIMSON FRONT', 0, 8.27)
+    g.beginPath()
+    g.moveTo(0, 1.55)
+    g.lineTo(1.35, 0)
+    g.lineTo(0, -1.55)
+    g.lineTo(0.92, 0)
+    g.fill()
+  }
+}
+
 export function buildCampus(scene, renderer) {
   const lighting = lightCampus(scene, renderer)
   const mat = campusMaterials()
@@ -153,7 +211,8 @@ export function buildCampus(scene, renderer) {
     stone = 0xc8b8a1,
     iron = 0x313542,
     red = 0xbe1530
-  land.box(0, -0.16, 0, 360, 0.3, 252, 0xd8d78d, 'grass')
+  land.box(0, -0.16, 0, X * 2 + 40, 0.3, Z * 2 + 40, 0xd8d78d, 'grass')
+  const crossings = streets.filter(([, z, w, d]) => w < d && Math.abs(z - 16) <= d / 2 + 5)
   for (const [x, z, w, d] of walks) if (d) land.box(x, 0, z, w, 0.018, d, 0xe7d8c4, 'concrete')
   for (const [x, z, w, d] of streets) land.box(x, 0.003, z, w + 4, 0.022, d + 4, 0xe2d9cc, 'concrete')
   for (const [x, z, w, d] of streets) {
@@ -175,11 +234,11 @@ export function buildCampus(scene, renderer) {
     // Interrupted curb stones and drain gratings along the main boulevard.
     if (horiz && z === 16)
       for (const side of [-1, 1]) {
-        for (let dx = -154; dx < 155; dx += 1.5) {
-          if ([-132, -85, -26, 55, 132].some((t) => Math.abs(dx - t) < 6)) continue
+        for (let dx = -X + 1; dx < X; dx += 1.5) {
+          if (crossings.some(([t, , width]) => Math.abs(dx - t) < width / 2 + 2)) continue
           b.box(dx, 0.067, z + side * 5.09, 1.484, 0.13, 0.255, 0xb6ac9a, 'concrete')
         }
-        for (let dx = -144; dx < 156; dx += 23) {
+        for (let dx = -X + 14; dx < X; dx += 23) {
           fine.box(dx, 0.036, z + side * 4.68, 1.04, 0.02, 0.43, 0x252429, 'iron')
           for (let t = -4; t <= 4; t++)
             fine.box(dx + t * 0.11, 0.046, z + side * 4.68, 0.044, 0.015, 0.44, 0x545258, 'iron')
@@ -188,9 +247,10 @@ export function buildCampus(scene, renderer) {
     for (let j = -length / 2 + 3; j < length / 2; j += 6) stripe(j, 3, 0, 0xf9ce71)
     for (let k of [-1, 1]) stripe(0, length, k * (width * 0.5 - 0.35), 0xdcd6c6)
   }
-  for (let x of [-132, -85, -26, 55, 132])
+  for (const [x, , width] of crossings)
     for (let side of [-1, 1])
-      for (let j = -4; j < 5; j++) land.box(x + side * 6, 0.032, 16 + j, 0.92, 0.006, 0.46, 0xf3eade)
+      for (let j = -4; j < 5; j++)
+        land.box(x + side * (width / 2 + 2), 0.032, 16 + j, 0.92, 0.006, 0.46, 0xf3eade)
   land.build(scene, mat, false)
   const signCache = new Map()
   function sign(text, x, y, z, w, h, rot = 0, bg = '#7c1228') {
@@ -260,6 +320,10 @@ export function buildCampus(scene, renderer) {
     const levels = Math.max(2, Math.floor(h / 3.4))
     for (let r = 0; r < levels; r++) {
       const y = 1.96 + r * ((h - 1.8) / levels)
+      for (let v = -d / 2 + 1.7; v < d / 2 - 1; v += 3.1)
+        for (const s of [-1, 1]) fine.box(x + s * (w / 2 + 0.045), y, z + v, 0.12, 2, 1.32, 0xfffafa, 'glass')
+      // The upper gallery has its own open windows in the shared floor plan.
+      if (r > 0 && o.plan.stairs) continue
       for (let i = 0; i < Math.floor(w / 3.05); i++) {
         const a = x + ((i + 0.5) * w) / Math.floor(w / 3.05) - w / 2
         const width = shop && r === 0 ? 2.65 : 1.38
@@ -285,8 +349,6 @@ export function buildCampus(scene, renderer) {
           fine.box(a, y - 1.02, z + s * (d / 2 + 0.08), width + 0.25, 0.16, 0.26, cream)
         }
       }
-      for (let v = -d / 2 + 1.7; v < d / 2 - 1; v += 3.1)
-        for (const s of [-1, 1]) fine.box(x + s * (w / 2 + 0.045), y, z + v, 0.12, 2, 1.32, 0xfffafa, 'glass')
     }
     for (const i of [-1, 1]) {
       b.box(x + i * 1.53, 1.63, f + side * 0.216, 0.172, 3.26, 0.285, shop ? iron : cream)
@@ -303,19 +365,19 @@ export function buildCampus(scene, renderer) {
         if (round) fine.cyl(x + i, 3.054, f + side * 1.593, 0.087, 0.151, 0xffc578, 'lamp')
         else fine.box(x + i, 3.206, f + side * 1.663, 0.072, 0.217, 0.013, 0xfcebc8)
       }
-      sign(name, x, 4.3, f + side * 0.33, Math.min(w - 1, 12), 1.46, rot, round ? '#1d2229' : '#85112a')
+      sign(name, x, 4.1, f + side * 0.33, Math.min(w - 1, 12), 1.15, rot, round ? '#1d2229' : '#85112a')
       if (round) for (let i = 0; i < 19; i++) b.box(x + i - 9, h + 0.7, f, 0.07, 1.2, 0.07, iron)
       if (round) b.box(x, h + 1.32, f, w + 0.4, 0.1, 0.1, iron)
     } else if (name) {
       const sw = Math.min(24, w - 1),
         col = sw > 17 ? 8 : 6,
-        porch = h - 1.65
+        porch = o.porch
       for (let i = 0; i < col; i++) {
         const a = x + (i / (col - 1) - 0.5) * (sw - 1.6)
         b.cyl(a, porch * 0.5, f + side * 1.35, 0.61, porch, cream)
         for (const y of [0.41, porch - 0.35]) b.box(a, y, f + side * 1.35, 0.87, 0.55, 0.87, cream)
       }
-      const pediment = house || name === 'Gorgas Library' || name === 'Clark Hall'
+      const pediment = house || name === 'Gorgas Library' || name === 'Clark Hall' || name === 'Smith Hall'
       if (pediment) {
         const height = house ? 2 : 2.65
         const shape = new T.Shape()
@@ -384,28 +446,45 @@ export function buildCampus(scene, renderer) {
       b.box(x, 0.14, f + side * 1.15, sw, 0.24, 2.7, stone)
       b.box(x, porch, f + side * 1, sw, 1.27, 2.6, cream)
       b.box(x, porch + 0.7, f + side * 1, sw + 0.45, 0.24, 2.8, stone)
-      if (!house || x === 10 || x === 95)
-        sign(name, x, porch, f + side * 2.33, Math.min(sw - 0.3, 14), 1.16, rot, '#692636')
-      if (kind === 'center') b.box(x, (h + 4.4) / 2, z, w * 0.34, h - 4.6, d + 0.6, 0xddddee, 'glass')
+      const museum = name === 'Gorgas House Museum'
+      if (!house || museum || x === 10 || x === 95)
+        sign(
+          name,
+          x,
+          porch,
+          f + side * 2.33,
+          Math.min(sw - 0.3, 14),
+          1.16,
+          rot,
+          museum ? '#22463e' : '#692636',
+        )
+      if (museum) {
+        sign('Est. 1829', x, 3.56, f + side * 0.42, 2.9, 0.48, rot, '#22463e')
+        b.box(x - w * 0.33, h + 1, z, 1, 3, 1.5, 0xd8cac2, 'brick')
+        for (const k of [-1, 1]) b.box(x + k * w * 0.33, h + 2.55, z, 1.24, 0.2, 1.7, cream)
+      }
+      if (name === 'Smith Hall')
+        sign('Alabama Museum of Natural History', x, 3.62, f + side * 0.42, 10.2, 0.68, rot, '#22463e')
+      if (kind === 'center' && !o.plan.stairs)
+        b.box(x, (h + 4.4) / 2, z, w * 0.34, h - 4.6, d + 0.6, 0xddddee, 'glass')
     }
   }
-  function tower({ x, z }) {
+  function tower({ x, z, h, w }) {
+    // Keep the belfry at a fixed size and extend the shaft to the tour's tower height.
+    const lift = h - 27,
+      face = w / 2 + 0.042
     for (const [y, w, h, c] of [
-      [19.8, 5.25, 0.4, cream],
-      [20.5, 5.65, 0.7, stone],
+      [19.8, 5.84, 0.4, cream],
+      [20.5, 6.16, 0.7, stone],
       [25.65, 5.85, 0.48, cream],
       [26.15, 6.2, 0.36, stone],
       [26.6, 5.7, 0.6, cream],
     ])
-      b.box(x, y, z, w, h, w, c)
+      b.box(x, y + lift, z, w, h, w, c)
     for (const s of [-1, 1]) {
       for (const t of [-1, 1]) {
-        b.box(x + s * 2.15, 23, z + t * 2.15, 1.02, 4.8, 1.02, cream)
-        b.box(x + s * 2.16, 24.9, z + t * 2.16, 1.42, 0.82, 1.42, stone)
-      }
-      for (let j = 0; j < 3; j++) {
-        b.box(x, 8 + 4 * j, z + s * 2.46, 0.4, 1.9, 0.08, iron)
-        b.box(x + s * 2.46, 8 + 4 * j, z, 0.08, 1.9, 0.4, iron)
+        b.box(x + s * 2.15, 23 + lift, z + t * 2.15, 1.02, 4.8, 1.02, cream)
+        b.box(x + s * 2.16, 24.9 + lift, z + t * 2.16, 1.42, 0.82, 1.42, stone)
       }
     }
     // Arched stone belfry, bronze bell, trim and the recessed entrance.
@@ -423,12 +502,23 @@ export function buildCampus(scene, renderer) {
     })
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2
-      b.add(geometry, x + Math.sin(a) * 2.153, 23.58, z + Math.cos(a) * 2.153, 1, 1, 1, cream, 'plain', a)
+      b.add(
+        geometry,
+        x + Math.sin(a) * 2.153,
+        23.58 + lift,
+        z + Math.cos(a) * 2.153,
+        1,
+        1,
+        1,
+        cream,
+        'plain',
+        a,
+      )
       for (let j = -4; j <= 4; j++) {
         const u = j * 0.57
         fine.box(
           x + Math.sin(a) * 2.838 + Math.cos(a) * u,
-          25.957,
+          25.957 + lift,
           z + Math.cos(a) * 2.838 - Math.sin(a) * u,
           0.239,
           0.25,
@@ -438,13 +528,14 @@ export function buildCampus(scene, renderer) {
           a,
         )
       }
-      const px = x + 2.463 * Math.sin(a),
-        pz = z + 2.463 * Math.cos(a)
-      for (let j = 0; j < 3; j++)
+      const px = x + face * Math.sin(a),
+        pz = z + face * Math.cos(a)
+      for (let y = 8; y < h - 9; y += 4) {
+        b.box(px, y, pz, 0.4, 1.9, 0.08, iron, 'plain', a)
         for (const side of [-1, 1]) {
           fine.box(
             px + Math.cos(a) * side * 0.24,
-            8 + j * 4,
+            y,
             pz - Math.sin(a) * side * 0.24,
             0.066,
             2,
@@ -453,8 +544,9 @@ export function buildCampus(scene, renderer) {
             'plain',
             a,
           )
-          fine.box(px, 8 + j * 4 + side * 0.986, pz, 0.59, 0.11, 0.173, stone, 'plain', a)
+          fine.box(px, y + side * 0.986, pz, 0.59, 0.11, 0.173, stone, 'plain', a)
         }
+      }
       for (const side of [-1, 1]) {
         const sx = px + Math.cos(a) * side * 1.042,
           sz = pz - Math.sin(a) * side * 1.042
@@ -464,7 +556,7 @@ export function buildCampus(scene, renderer) {
     }
     b.profile(
       x,
-      22.01,
+      22.01 + lift,
       z,
       [
         [0, 0],
@@ -486,17 +578,17 @@ export function buildCampus(scene, renderer) {
       0,
       54,
     )
-    b.cyl(x, 24.53, z, 0.152, 2.1, iron, 'iron')
-    b.box(x, 25.24, z, 3.81, 0.239, 0.304, iron, 'iron')
-    b.box(x, 5.822, z, 5.13, 0.155, 5.13, cream)
+    b.cyl(x, 24.53 + lift, z, 0.152, 2.1, iron, 'iron')
+    b.box(x, 25.24 + lift, z, 3.81, 0.239, 0.304, iron, 'iron')
+    b.box(x, 5.822, z, w + 0.24, 0.155, w + 0.24, cream)
     for (const [y, w] of [
-      [19.36, 5.16],
+      [19.36, 5.82],
       [21.03, 5.78],
       [26.87, 5.92],
     ])
-      b.box(x, y, z, w, 0.15, w, cream)
+      b.box(x, y + lift, z, w, 0.15, w, cream)
 
-    sign('Denny Chimes', x, 5.36, z + 2.55, 4.4, 0.73)
+    sign('Denny Chimes', x, 5.36, z + face + 0.16, 4.4, 0.73)
   }
   function stadium({ x, z, w, d, h, name }) {
     for (let j = 0; j < 4; j++)
@@ -550,6 +642,141 @@ export function buildCampus(scene, renderer) {
         for (let j = 0; j < 6; j++)
           b.box(x + s * 21 + j - 2.5, 28, z + i * 14 - 0.3, 0.82, 1.6, 0.26, 0xfffbdc)
       }
+  }
+  function coliseum({ x, z, w, d, h, name, plan }) {
+    // Folded roof and the two glazed entry halls distinguish Coleman from the open stadium.
+    const roof = new T.Shape()
+    roof.moveTo(-w / 2, 0)
+    for (let u = -w / 2; u < w / 2; u += 3) {
+      roof.lineTo(u + 1.5, 1.12)
+      roof.lineTo(u + 3, 0)
+      for (const side of [-1, 1])
+        b.box(
+          x + u + 1.5 + side * 0.75,
+          h + 0.56,
+          z,
+          1.92,
+          0.2,
+          d + 2.6,
+          0xd2cabb,
+          'roof',
+          0,
+          0,
+          -side * Math.atan2(1.12, 1.5),
+        )
+    }
+    roof.closePath()
+    const gable = new T.ExtrudeGeometry(roof, { depth: d, bevelEnabled: false })
+    b.add(gable, x, h - 0.02, z - d / 2, 1, 1, 1, cream)
+    for (const s of [-1, 1]) {
+      const edge = z + (s * d) / 2,
+        rot = s > 0 ? 0 : Math.PI
+      for (let j = -6; j <= 6; j++) {
+        const u = x + j * 3
+        b.box(u, 10, edge + s * 0.06, 2.86, 8, 0.16, 0xfaf6ec, 'glass')
+        b.box(u, 10, edge + s * 0.25, 0.27, 9.9, 0.5, cream)
+      }
+      b.box(x, h - 0.55, edge, w + 0.4, 0.8, 0.8, iron)
+      b.box(x, 5.05, edge, w + 0.25, 1.98, 1.24, red)
+      b.box(x, 3.9, edge + s, 19, 0.32, 3.4, cream)
+      b.box(x, 3.68, edge + s * 2.4, 17.6, 0.08, 0.28, cream, 'lamp')
+      sign(name, x, 5.09, edge + s * 0.8, 17.6, 1.8, rot)
+      for (const k of [-1, 1]) {
+        b.box(x + k * plan.entry, 1.65, edge, 0.16, 3.3, 0.6, iron)
+        for (let j = 0; j < 4; j++)
+          b.box(x + k * (3.8 + 1.48 * j), 1.8, edge + s * 0.08, 1.38, 3.35, 0.17, 0xfefbea, 'glass')
+      }
+      for (let j = -5; j <= 5; j++) {
+        b.box(x + (s * w) / 2, 9.9, z + 3 * j, 0.18, 6.8, 2.75, 0xd5d8ea, 'glass')
+        b.box(x + (s * w) / 2, 9.9, z + 3 * j + 1.5, 0.65, 8.9, 0.3, cream)
+      }
+      b.box(x + (s * w) / 2, 5.05, z, 0.86, 1.98, d, red)
+    }
+    const map = texture(2048, 1152, paintCourt)
+    map.anisotropy = 8
+    const court = new T.Mesh(
+      new T.PlaneGeometry(30, 17),
+      new T.MeshStandardMaterial({ map, roughness: 0.43 }),
+    )
+    court.rotation.x = -Math.PI / 2
+    court.position.set(x, 0.065, z)
+    court.receiveShadow = true
+    scene.add(court)
+    const inside = new Batch()
+    inside.box(x, 0.032, z, w - 0.6, 0.04, d - 0.6, 0xd6cabb, 'concrete')
+    inside.box(x, 10.92, z, w - 0.6, 0.18, d - 0.6, iron)
+    for (let j = -6; j <= 6; j++) inside.box(x + 3 * j, 10.6, z, 0.22, 0.6, d - 0.6, stone)
+    for (const s of [-1, 1]) {
+      for (const y of [4.1, 5.98]) {
+        inside.box(x, y, z + s * (d / 2 - 0.62), w - 0.8, 0.08, 0.09, cream)
+        inside.box(x + s * (w / 2 - 0.45), y, z, 0.09, 0.08, d - 1.2, cream)
+      }
+      sign(s > 0 ? 'South gate' : 'North gate', x, 5, z + s * (d / 2 - 0.8), 5.5, 0.95, s < 0 ? 0 : Math.PI)
+    }
+    for (const [px, pz, y] of plan.lights) {
+      inside.cyl(px, (y + 11) / 2, pz, 0.06, 11 - y, iron)
+      inside.cyl(px, y + 0.22, pz, 1.18, 0.36, iron)
+      inside.cyl(px, y, pz, 1.1, 0.1, cream, 'lamp')
+    }
+    for (const { type, x: a, z: c, w, d, base, h, dir } of plan.parts) {
+      if (type === 'bleacher') {
+        inside.box(a, (h - 0.63) / 2, c, w, h - 0.63, d, stone, 'concrete')
+        for (let i = -10; i <= 10; i++) {
+          if (!i) continue
+          const seat = a + i * 0.64
+          inside.box(seat, h - 0.54, c, 0.57, 0.16, 0.61, 0x7e152d)
+          inside.box(seat, h - 0.25, c + dir * 0.25, 0.57, 0.5, 0.12, red)
+        }
+      } else if (type === 'stanchion') {
+        inside.box(a, h / 2, c, w, h, d, red)
+        inside.box(a - dir * 1.55, h - 0.2, c, 2, 0.31, 0.52, iron)
+      } else if (type === 'backboard') {
+        inside.box(a, (h + base) / 2, c, w, h - base, d, cream)
+        for (const k of [-1, 1]) {
+          inside.box(a - dir * 0.07, 3.3, c + k * 0.3, 0.025, 0.5, 0.045, red)
+          inside.box(a - dir * 0.07, 3.3 + k * 0.23, c, 0.025, 0.045, 0.6, red)
+        }
+        const rim = a - dir * 0.31
+        inside.add(
+          new T.TorusGeometry(0.236, 0.027, 6, 24),
+          rim,
+          3.05,
+          c,
+          1,
+          1,
+          1,
+          0xff632e,
+          'plain',
+          0,
+          Math.PI / 2,
+        )
+        for (let j = 0; j < 10; j++) {
+          const angle = (j * Math.PI) / 5
+          inside.cyl(
+            rim + 0.2 * Math.sin(angle),
+            2.86,
+            c + 0.2 * Math.cos(angle),
+            0.012,
+            0.4,
+            cream,
+            'plain',
+            angle,
+            0.2,
+          )
+        }
+      } else if (type === 'scoreboard') {
+        inside.box(a, (base + h) / 2, c, w, h - base, d, iron)
+        inside.box(a, base, c, w + 0.08, 0.18, d + 0.08, red)
+        for (const s of [-1, 1]) {
+          inside.cyl(a + s, (11 + h) / 2, c, 0.16, 11 - h, iron)
+          const face = a + (s * w) / 2
+          inside.box(face, 8, c, 0.05, 1.48, 1.48, cream, 'plain', 0, Math.PI / 4)
+          inside.box(face + s * 0.03, 8, c, 0.06, 1.22, 1.22, red, 'plain', 0, Math.PI / 4)
+          sign('Crimson Front', a, 8, c + s * (d / 2 + 0.18), 4.5, 1.34, s > 0 ? 0 : Math.PI)
+        }
+      }
+    }
+    inside.build(scene, mat, false)
   }
   for (const o of blocks) {
     const { x, z, w, d, h } = o
@@ -608,20 +835,23 @@ export function buildCampus(scene, renderer) {
       case 'stadium':
         stadium(o)
         break
+      case 'coliseum':
+        coliseum(o)
+        break
       default:
         building(o)
     }
   }
-  for (let i = -160; i < 160; i += 10)
-    for (let dir of [-1, 1]) {
-      grove.tree(b, i, Z * dir + dir * 7)
-      if (Math.abs(i) < 115) grove.tree(b, (X + 8) * dir, i)
-      b.box(i, 1.4, Z * dir, 10, 2.8, 0.36, 0xdfc2ab, 'brick')
-      if (Math.abs(i) < 115) b.box(X * dir, 1.4, i, 0.36, 2.8, 10, 0xdfc2ab, 'brick')
-    }
+  for (const dir of [-1, 1]) {
+    b.box(0, 1.4, Z * dir, X * 2, 2.8, 0.36, 0xdfc2ab, 'brick')
+    b.box(X * dir, 1.4, 0, 0.36, 2.8, Z * 2, 0xdfc2ab, 'brick')
+    for (let x = -X; x < X; x += 10) grove.tree(b, x, (Z + 7) * dir)
+    for (let z = -Z; z < Z; z += 10) grove.tree(b, (X + 8) * dir, z)
+  }
   for (let j = -1; j <= 1; j += 2)
     for (let x = -145; x < 156; x += 18) {
       const z = 16 + j * 6.5
+      if (!free(x, z, 1) || crossings.some(([t, , width]) => Math.abs(x - t) <= width / 2)) continue
       b.cyl(x, 2.65, z, 0.14, 5.3, iron)
       b.cyl(x, 0.51, z, 0.34, 1, iron)
       b.cyl(x, 5.42, z, 0.42, 0.74, 0xffefc1, 'lamp')
@@ -668,7 +898,8 @@ export function buildCampus(scene, renderer) {
     scene.add(band)
 
     ring.rotation.x = -Math.PI / 2
-    ring.position.set(x, 0.07, z)
+    // The stadium's raised turf and field markings sit above the outdoor pavement.
+    ring.position.set(x, indoors(x, z)?.kind === 'stadium' ? 0.125 : 0.07, z)
     scene.add(ring)
     const pole = new T.Mesh(new T.CylinderGeometry(0.052, 0.082, 5), mat.plain.clone())
     pole.material.vertexColors = false

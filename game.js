@@ -8,6 +8,8 @@ import {
   clamp,
   free,
   stepFoot,
+  groundAt,
+  indoors,
   distance,
   rayWall,
   move,
@@ -165,10 +167,18 @@ export class Game {
     this.fx.push({ type: 'supplied', id: p.id })
     return true
   }
+  nearDrop(p, box, radius) {
+    const dy = (box.y ?? 0.15) - 0.15 - p.y
+    return (
+      Math.abs(dy) < 1.8 &&
+      distance(p, box) <= radius &&
+      this.trace(p.x, p.y + 1, p.z, box.x - p.x, dy, box.z - p.z, 1) === 1
+    )
+  }
   loot(p) {
     if (p.car >= 0) return
     for (const box of this.drops) {
-      if (distance(p, box) > 1.65 || this.trace(p.x, 1, p.z, box.x - p.x, 0, box.z - p.z, 1) < 1) continue
+      if (!this.nearDrop(p, box, 1.65)) continue
       if (this.ticks <= box.tick + 6) continue
       let count = 0
       for (let i = 0; i < 3; i++) {
@@ -227,10 +237,13 @@ export class Game {
           }
         } else if (Number.isFinite(m.x) && Number.isFinite(m.z)) {
           const aim = { x: clamp(m.x, -X + 1, X - 1), z: clamp(m.z, -Z + 1, Z - 1) }
-          const goal = zones.find((z) => distance(aim, z) < REACH) || walkable(aim)
+          // The tactical map shows the upper plan of the commander's current building.
+          const room = !p.dead && indoors(p.x, p.z)
+          const upstairs = room?.plan?.stairs && p.y >= room.plan.stairs.top && indoors(aim.x, aim.z) === room
+          const goal = zones.find((z) => distance(aim, z) < REACH) || walkable(aim, upstairs ? p : aim)
           if (!m.queue || o.mode !== 'move') o.points = []
           o.mode = 'move'
-          if (o.points.length < 5) o.points.push({ x: goal.x, z: goal.z })
+          if (o.points.length < 5) o.points.push(goal.y ? goal : { x: goal.x, z: goal.z })
         }
         u.nav = 0
       })
@@ -254,7 +267,12 @@ export class Game {
       if (p.car >= 0) this.exit(p)
       else {
         const c = this.cars.find((c) => c.driver < 0 && distance(c, p) < 5)
-        if (c && !p.rooted && this.trace(p.x, 1, p.z, c.x - p.x, 0, c.z - p.z, 1) === 1) {
+        if (
+          c &&
+          p.y <= 1.2 &&
+          !p.rooted &&
+          this.trace(p.x, 1 + p.y, p.z, c.x - p.x, -p.y, c.z - p.z, 1) === 1
+        ) {
           c.driver = p.id
           p.car = c.id
           p.yaw = c.yaw
@@ -316,11 +334,10 @@ export class Game {
       const rounds = p.ammo.map((n, i) => n + p.reserve[i])
       if (rounds.some(Boolean)) {
         // Combine overlapping boxes, keeping every round and never merging across walls.
-        const drop = this.drops.find(
-          (b) => distance(b, p) < 1.48 && this.trace(b.x, 1, b.z, p.x - b.x, 0, p.z - b.z, 1) === 1,
-        )
+        const drop = this.drops.find((b) => this.nearDrop(p, b, 1.48))
         if (drop) drop.rounds = drop.rounds.map((n, i) => n + rounds[i])
-        else this.drops.push({ id: ++this.uid, x: p.x, z: p.z, y: 0.15, rounds, tick: this.ticks })
+        else
+          this.drops.push({ id: ++this.uid, x: p.x, z: p.z, y: groundAt(p) + 0.15, rounds, tick: this.ticks })
       }
       p.ammo.fill(0)
       p.reserve.fill(0)
@@ -330,7 +347,7 @@ export class Game {
       p.deaths++
       by.kills++
     }
-    this.fx.push({ type: 'damage', id: p.id, by: by.id, kill: !!p.dead, how, head, x: p.x, z: p.z })
+    this.fx.push({ type: 'damage', id: p.id, by: by.id, kill: !!p.dead, how, head, x: p.x, y: p.y, z: p.z })
   }
   shoot(p) {
     const k = kits[p.weapon],
@@ -401,7 +418,11 @@ export class Game {
       const x = b.x - a.x,
         z = b.z - a.z,
         u = clamp(((s.x - a.x) * x + (s.z - a.z) * z) / (x * x + z * z || 1), 0, 1)
-      if (Math.hypot(s.x - a.x - x * u, s.z - a.z - z * u) < 6.6) return true
+      if (
+        Math.abs((a.y || 0) + ((b.y || 0) - (a.y || 0)) * u - s.y) < 3 &&
+        Math.hypot(s.x - a.x - x * u, s.z - a.z - z * u) < 6.6
+      )
+        return true
     }
     return false
   }
@@ -423,6 +444,7 @@ export class Game {
   }
   robot(p) {
     const o = this.orders[p.team][p.slot] || { mode: 'auto', points: [] }
+    const range = (q) => Math.hypot(q.x - p.x, (q.y ?? 0) - p.y, q.z - p.z)
     const weapon = p.weapon
     const stock = p.ammo[weapon] + p.reserve[weapon]
     if (stock && !p.ammo[weapon]) this.reload(p)
@@ -436,19 +458,16 @@ export class Game {
     if (stock <= Math.ceil(kits[weapon].mag * 0.45)) {
       if (!stock || !p.target) {
         if (supplyPoint && (!p.supply || !stock)) refill = supplyPoint
-        if (box && (!refill || p.supply || distance(p, box) < distance(p, refill))) refill = box
+        if (box && (!refill || p.supply || range(box) < range(refill))) refill = box
       }
     }
     p.resupplying = !!refill
-    if (refill === supplyPoint && refill && distance(p, refill) < REACH) this.supply(p)
+    if (refill === supplyPoint && refill && range(refill) < REACH) this.supply(p)
     const foes = this.units.filter((u) => u.team !== p.team && !u.dead)
     // A console's center is solid. Reaching its interaction area completes a queued stop.
     const stop = o.points[0]
     const atTerminal = o.points.length > 1 && this.terminal(p)
-    if (
-      o.points.length > 1 &&
-      (distance(p, stop) < 1.6 || (atTerminal && distance(atTerminal, stop) < 0.3))
-    ) {
+    if (o.points.length > 1 && (range(stop) < 1.6 || (atTerminal && distance(atTerminal, stop) < 0.3))) {
       o.points.shift()
       p.nav = 0
     }
@@ -467,7 +486,7 @@ export class Game {
       let best = [54, 100, 32][weapon]
       p.target = null
       for (const q of foes) {
-        const len = distance(p, q)
+        const len = range(q)
         if (len > best || q.shield > 0 || (p.mod !== 1 && this.smoke(p, q))) continue
         const ray = [p.x, viewY(p) - 0.07, p.z, q.x - p.x, viewY(q) - viewY(p) - 0.2, q.z - p.z, 1]
         if (this.trace(...ray) < 1 || carCover(this.cars, ...ray) < 1 || shieldHit(this.items, ...ray) < 1)
@@ -483,20 +502,16 @@ export class Game {
       if (!refill && !seize && (o.mode === 'follow' || o.mode === 'defend' || (zone && o.mode !== 'move'))) {
         const a = p.slot * 2.4,
           r = o.mode === 'follow' ? 3.5 : weapon === 1 ? 7 : 3.9
-        end = walkable({ x: goal.x + Math.sin(a) * r, z: goal.z + Math.cos(a) * r })
+        end = walkable({ x: goal.x + Math.sin(a) * r, z: goal.z + Math.cos(a) * r }, goal)
       }
-      p.mark = distance(p, end) < 0.83 ? null : waypoint(p, end)
+      p.mark = range(end) < 0.83 ? null : waypoint(p, end)
       p.nav = 0.18 + Math.random() * 0.1
     }
     const push =
-      refill ||
-      !enemy ||
-      o.mode === 'move' ||
-      distance(p, enemy) < 2 ||
-      distance(p, enemy) > [16, 48, 6][weapon]
+      refill || !enemy || o.mode === 'move' || range(enemy) < 2 || range(enemy) > [16, 48, 6][weapon]
     let dx = 0,
       dz = 0
-    if (p.mark && push && !p.capturing && !(zone && o.mode === 'move' && distance(p, goal) < 1.53)) {
+    if (p.mark && push && !p.capturing && !(zone && o.mode === 'move' && range(goal) < 1.53)) {
       const len = Math.max(0.18, distance(p, p.mark))
       dx = (p.mark.x - p.x) / len
       dz = (p.mark.z - p.z) / len
@@ -513,8 +528,7 @@ export class Game {
     } else if (dx || dz) p.yaw = Math.atan2(dx, -dz)
     for (const u of this.units) {
       if (u === p || u.dead) continue
-      const len = distance(u, p)
-      if (len < 1.24) {
+      if (range(u) < 1.24) {
         dx += (p.x - u.x) * 0.72
         dz += (p.z - u.z) * 0.72
       }
@@ -550,7 +564,7 @@ export class Game {
     p.yaw = c.yaw
     p.speed = Math.abs(c.speed)
     for (const u of this.units)
-      if (u.team !== p.team && !u.dead && distance(c, u) < 2.2 && p.speed > 9) {
+      if (u.team !== p.team && !u.dead && u.y < 2.2 && distance(c, u) < 2.2 && p.speed > 9) {
         this.damage(u, Math.round(p.speed * 3), p, 'Rover')
         c.speed *= 0.25
       }
@@ -589,7 +603,7 @@ export class Game {
     for (const p of this.units) {
       p.ai = !p.bot && !humans[p.team]
       p.capturing = false
-      for (const k of ['supply', 'cd', 'heal', 'shield', 'slow', 'flash', 'jam', 'rooted'])
+      for (const k of ['supply', 'cd', 'heal', 'shield', 'slow', 'flash', 'jam', 'rooted', 'reveal'])
         p[k] = p[k] <= dt + 1e-6 ? 0 : p[k] - dt
       for (const a of [p.cool, p.timers])
         for (let j = 0; j < a.length; j++) a[j] = a[j] <= dt + 1e-6 ? 0 : a[j] - dt
@@ -683,7 +697,7 @@ export class Game {
       units: this.units.map((p) => ({
         id: p.id,
         slot: p.slot,
-        reveal: p.reveal,
+        reveal: p.team !== t && !p.dead ? p.reveal : 0,
         resupplying: p.team === t && p.resupplying,
         rounds: p.team === t ? p.ammo[p.weapon] + p.reserve[p.weapon] : undefined,
         x: p.x,

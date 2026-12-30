@@ -1,7 +1,41 @@
 import { callsigns } from './rules.js'
-import { X, Z, blocks, zones, carPads, spawns, streets, walks, distance, RADIUS } from './world.js'
+import {
+  X,
+  Z,
+  blocks,
+  landmarks,
+  indoors,
+  zones,
+  carPads,
+  spawns,
+  streets,
+  walks,
+  distance,
+  RADIUS,
+} from './world.js'
 const colors = ['#ff425a', '#49bbff']
 const ink = (t) => colors[t] || '#e7e9eb'
+function floorPlan(g, room, upstairs = false) {
+  const { x, z, w, d, plan } = room
+  const stairs = plan.stairs
+  const y = upstairs ? stairs.top : 0
+  g.fillStyle = upstairs ? '#344952' : '#334351'
+  g.fillRect(x - w / 2, z - d / 2, w, d)
+  for (const a of plan.parts) {
+    if (a.base > y || a.h <= y || a.type === 'tread') continue
+    const width = Math.max(0.54, a.w),
+      depth = Math.max(0.54, a.d)
+    g.fillStyle = a.h > y + 3 ? '#95a4aa' : '#5c707d'
+    g.fillRect(a.x - width / 2, a.z - depth / 2, width, depth)
+  }
+  if (stairs) {
+    g.fillStyle = '#1f303d'
+    g.fillRect(stairs.x - stairs.w / 2, stairs.z - stairs.d / 2, stairs.w, stairs.d)
+    g.fillStyle = '#ffda82'
+    for (let i = -2; i <= 2; i++)
+      g.fillRect(stairs.x - stairs.w / 2, stairs.z + i * 1.23 - 0.32, stairs.w, 0.64)
+  }
+}
 function backdrop() {
   const c = document.createElement('canvas')
   c.width = X * 10
@@ -16,7 +50,8 @@ function backdrop() {
   rect(0, 0, X * 2, Z * 2, '#1e3234')
   for (const [x, z, w, d] of walks) rect(x, z, w, d, '#2b4042')
   for (const [x, z, w, d] of streets) rect(x, z, w, d, '#0d1720')
-  for (const { x, z, w, d, kind, plan } of blocks) {
+  for (const room of blocks) {
+    const { x, z, w, d, kind } = room
     if (kind === 'tree') {
       g.beginPath()
       g.arc(x, z, 1.8, 0, 7)
@@ -29,12 +64,11 @@ function backdrop() {
       continue
     }
     rect(x + 0.6, z + 1, w, d, '#0c141d')
-    rect(x, z, w, d, '#73818b')
-    rect(x, z, w - 0.75, d - 0.75, '#445460')
-    if (plan) {
-      rect(x, z, w, d, '#334351')
-      for (const a of plan.parts)
-        if (!a.base) rect(a.x, a.z, Math.max(0.54, a.w), Math.max(0.54, a.d), a.h > 3 ? '#95a4aa' : '#5c707d')
+    floorPlan(g, room)
+    if (kind === 'coliseum') {
+      rect(x, z, 28, 15, '#815446')
+      rect(x, z, 0.25, 15, '#eacdaf')
+      for (const side of [-1, 1]) rect(x + 11 * side, z, 6, 5, '#b47763')
     }
     if (kind === 'stadium') {
       rect(x, z, w - 16, d - 11, '#2d433b')
@@ -57,9 +91,14 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
   g.fillStyle = '#0c151f'
   g.fillRect(0, 0, w, h)
   g.translate(w / 2, h / 2)
-  g.scale(mini ? 3.5 : 5, mini ? 3.5 : 5)
+  const room = me && !me.dead && indoors(me.x, me.z)
+  const stairs = room?.plan?.stairs
+  const upstairs = stairs && me.y >= stairs.top - 0.001
+  const scale = mini ? (stairs ? 7 : 3.5) : 5
+  g.scale(scale, scale)
   if (mini && me) g.translate(-me.x, -me.z)
   g.drawImage(bg, -X, -Z, 2 * X, 2 * Z)
+  if (upstairs) floorPlan(g, room, true)
   function circle(p, r, color, fill = true) {
     g.beginPath()
     g.arc(p.x, p.z, r, 0, Math.PI * 2)
@@ -84,14 +123,17 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
   }
   if (!mini) {
     for (const [x, z, title] of [
-      [-111, -3, 'ROUNDERS'],
-      [-48, -77, 'STUDENT CENTER'],
-      [10, 35, 'SORORITY ROW'],
-      [10, -30, 'THE QUAD'],
+      [-111, -14, 'ROUNDERS'],
+      [-60, -94, 'STUDENT CENTER'],
+      [landmarks.museum.x, landmarks.museum.z - 10, 'GORGAS HOUSE MUSEUM'],
+      [landmarks.smith.x, landmarks.smith.z - 12, 'SMITH HALL'],
+      [landmarks.coleman.x - 1, landmarks.coleman.z, 'COLEMAN COLISEUM'],
+      [10, 46, 'SORORITY ROW'],
+      [-6, -67, 'THE QUAD'],
       [-52, 16, 'U N I V E R S I T Y    B L V D'],
     ])
-      text(x, z, title, '#ccd3d9', 3.05)
-    text(150, -98, '↑ N', '#fff', 4)
+      text(x, z, title, '#ccd3d9', 4.15)
+    text(X - 10, -Z + 9, '↑ N', '#fff', 4)
   }
   spawns.forEach((p, t) => text(p.x, p.z - 6, 'HQ', ink(t), 4))
   for (const p of s?.cars || carPads.map(([x, z]) => ({ x, z, driver: -1 }))) {
@@ -114,7 +156,10 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
     g.textBaseline = 'middle'
     g.fillStyle = '#0c121b'
     g.fillText(p.id, p.x, p.z)
-    if (!mini) text(p.x, p.z + (deployment ? 18 : 12.6), p.name.toUpperCase(), c)
+    if (!mini) {
+      const labelZ = p.id === 'D' ? landmarks.library.z - 13 : p.z + (deployment ? 18 : 12.6)
+      text(p.x, labelZ, p.name.toUpperCase(), c, 4.3)
+    }
   }
   if (deployment) {
     for (const u of s.units) if (!u.dead && u.team === team) circle(u, 1.55, '#f9ffef')
@@ -139,11 +184,14 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
         text(p.x + (i ? 6 : -6), p.z - 5, String(i + 1) + '·' + (j + 1), col, 4)
       }
     }
-    for (const box of s.drops) text(box.x, box.z, '+', '#ffdf7a', 5)
+    for (const box of s.drops) if (!mini || Math.abs(box.y - me.y) < 2) text(box.x, box.z, '+', '#ffdf7a', 5)
     for (const u of s.units) {
       if (u.dead || u.id === team) continue
       if (u.team !== team) {
-        if (u.reveal) circle(u, 1.7, ink(u.team))
+        if (u.reveal) {
+          circle(u, 2.5, '#100a0c')
+          circle(u, 1.8, '#ff3344')
+        }
         continue
       }
       const c = ['#61f2b5', '#b5a0ff', '#75caff', '#ffbd73'][u.slot]
@@ -173,6 +221,12 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
     g.fill()
     g.stroke()
     g.restore()
+    if (mini && stairs) {
+      g.setTransform(1, 0, 0, 1, 0, 0)
+      g.fillStyle = '#09171eed'
+      g.fillRect(0, 0, 148, 44)
+      text(74, 23, upstairs ? 'FLOOR 2' : 'FLOOR 1', '#ffda82', 27)
+    }
   }
 }
 export function orderText(o) {
