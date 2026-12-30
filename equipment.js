@@ -1,4 +1,4 @@
-import { free, distance, overlaps, move, cartFits } from './public/world.js'
+import { free, distance, overlaps, move, rayWall, cartFits } from './public/world.js'
 import { gadget, barrierBox, fields } from './public/rules.js'
 const dt = 1 / 30
 // All slots and cooldowns are authoritative. A swap can't transfer a used device into a fresh slot.
@@ -19,22 +19,34 @@ export function deploy(g, p, id) {
     dx = Math.sin(p.yaw),
     dz = -Math.cos(p.yaw)
   const r = thrown ? 0.56 : 2.2,
-    y = thrown ? p.y + (p.crouch ? 1.06 : 1.62) : 0.1
+    y = thrown ? p.y + (p.crouch ? 1.06 : 1.62) : p.y + 0.1
   const x = p.x + dx * r,
     z = p.z + dz * r
   if (!free(x, z, 0.14, y, g.walls) || g.trace(p.x, y, p.z, dx, 0, dz, r) < r) return
+  // Traps need a level surface on the current floor. Never place one
+  // through a slab or leave a barrier floating across an open stairwell.
+  const supported = (a, b) => Math.abs(rayWall(a, y, b, 0, -1, 0, 0.2) - 0.1) < 0.001
+  if (!thrown && (!p.ground || !supported(x, z))) return
   const axis = Math.abs(dx) > Math.abs(dz)
   if (id === 12) {
-    const box = barrierBox({ x, z, axis })
+    const box = barrierBox({ x, y, z, axis })
     if (
       [...g.units, ...g.zones].some(
-        (q) => !q.dead && overlaps(box, q.x, q.z, q.owner != null ? 3.3 : 0.52),
+        (q) =>
+          !q.dead &&
+          (q.y || 0) < box.h &&
+          (q.y || 0) + 2.2 > box.base &&
+          overlaps(box, q.x, q.z, q.owner != null ? 3.3 : 0.52),
       ) ||
-      g.cars.some((c) => !cartFits(c.x, c.z, c.yaw, [box]))
+      (box.base < 2.2 && g.cars.some((c) => !cartFits(c.x, c.z, c.yaw, [box])))
     )
       return
-    for (let i = -2.1; i <= 2.1; i += 0.35)
-      if (!free(x + (axis ? 0 : i), z + (axis ? i : 0), 0.23, 0, g.walls)) return
+    for (let i = -2.1; i <= 2.1; i += 0.35) {
+      const a = x + (axis ? 0 : i),
+        b = z + (axis ? i : 0)
+      if (!supported(a, b) || !free(a, b, 0.23, y, g.walls) || g.trace(a, y, b, 0, 1, 0, 2.4, 0.23) < 2.4)
+        return
+    }
   }
   if (!thrown) g.items = g.items.filter((s) => s.kind < 10 || s.owner !== p.team)
   p.cool[slot] = p.timers[id] = gadget[id].cd
@@ -79,8 +91,8 @@ function detonate(g, s) {
     }
     if (k === 2 && d < 10 && p.car < 0) {
       const force = 31 * (1 - d / 10)
-      p.pushX = ((p.x - s.x) * force) / d
-      p.pushZ = ((p.z - s.z) * force) / d
+      p.pushX = ((p.x - s.x) * force) / (d || 1)
+      p.pushZ = ((p.z - s.z) * force) / (d || 1)
       p.vy = Math.max(p.vy, force * 0.29)
       p.ground = false
     }
@@ -91,7 +103,7 @@ function detonate(g, s) {
   }
   if (k === 3 || k === 9)
     for (const c of g.cars) {
-      const d = distance(c, s)
+      const d = Math.hypot(c.x - s.x, s.y - 0.6, c.z - s.z)
       if (d < 8 && visible(g, s, { x: c.x, y: 0, z: c.z }))
         g.dent(c, (k === 3 ? 230 : 270) * (1 - d / 9), source)
     }
@@ -146,20 +158,24 @@ export function updateItems(g) {
       } else if (s.time <= 0) land(g, s)
       continue
     }
-    if (k === 0 || k === 4 || k === 12) continue
+    if (k === 0 || k === 4 || k === 5 || k === 12 || (k === 14 && s.active)) continue
     for (const p of g.units) {
       if (p.dead || s.time <= 0) continue
       const d = distance(p, s)
-      if (d > (fields[k] || 4) || (k !== 5 && k !== 14 && !visible(g, s, p))) continue
+      if (d > (fields[k] || 4) || (k !== 14 && !visible(g, s, p))) continue
       if (k === 6 && p.team === s.owner && g.ticks % 6 === 0) p.hp = Math.min(p.bot ? 85 : 100, p.hp + 4)
       if (p.team === s.owner || p.shield > 0) continue
       if (k === 3 && s.time < 31.55 && d < 3.4) {
         detonate(g, s)
         break
       }
-      if (k === 5) p.reveal = 1.2
       if (k === 7) p.slow = 0.42
-      if (k >= 10 && !s.active && d < (k === 10 ? 1.75 : k === 14 ? 5 : 3) && p.y <= 1.15) {
+      if (
+        k >= 10 &&
+        !s.active &&
+        d < (k === 10 ? 1.75 : k === 14 ? 5 : 3) &&
+        Math.abs(p.y - (s.y - 0.1)) <= 1.15
+      ) {
         s.active = true
         s.time = k === 11 ? 8 : k === 14 ? 12 : 0
         event(g, s, k === 14 ? 'field' : 'trap')
@@ -170,10 +186,14 @@ export function updateItems(g) {
         if (k === 13) p.rooted = 2.6
       }
       if (s.active && k === 11 && g.ticks % 12 === 0) g.damage(p, 9, g.units[s.owner], 'Gas')
-      if (s.active && k === 14) p.reveal = 1.4
     }
   }
   g.items = g.items.filter((s) => s.time > 0)
+  // Check the whole column through walls and floors, including on the tick a scan lands or an alarm trips.
+  for (const s of g.items) {
+    if (!s.active || (s.kind !== 5 && s.kind !== 14)) continue
+    for (const p of g.units) if (!p.dead && p.team !== s.owner && distance(p, s) <= fields[s.kind]) p.reveal = 3
+  }
   g.walls = g.items.filter((s) => s.kind === 12).map(barrierBox)
 }
 export function shieldHit(items, x, y, z, dx, dy, dz, max) {

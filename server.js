@@ -19,6 +19,7 @@ const files = {
 }
 const types = {
   js: 'text/javascript',
+  json: 'application/json',
   html: 'text/html',
   css: 'text/css',
   png: 'image/png',

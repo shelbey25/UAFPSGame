@@ -2,6 +2,10 @@
 
 A two-player WebGL territory-control game for desktop browsers. Each commander leads four AI teammates in a five-versus-five match. Practice mode gives the other command slot to the computer.
 
+## Explore Tuscaloosa
+
+Choose **Walk the Quad** for a single-player golden hour walk on the full-scale map. Read the [controls and map notes](QUAD.md) or see in-game views of [Denny Chimes](previews/quad-chimes.jpg), [Gorgas Library](previews/quad-library.jpg) and the [sunset](previews/quad-light.jpg).
+
 ## Start a game
 
 Use Node.js 22 or newer. On a fresh checkout, run `npm ci` once. Run `npm start` from this folder and open [the game](http://localhost:3000) in a desktop browser with WebGL 2 and graphics acceleration enabled.
@@ -12,7 +16,7 @@ Use Node.js 22 or newer. On a fresh checkout, run `npm ci` once. Run `npm start`
 - If a commander disconnects, AI takes over. Rejoin with the same link while the match is live. Select **Rematch** after the results screen to play again.
 - For a different port, run `PORT=3100 npm start`. Stop the server with Ctrl+C.
 
-The server is intended for a trusted local network. A public matchmaking or relay service is not included. Some Wi-Fi networks block connections between devices. Both clients can also connect from separate browser windows on one computer for testing.
+The Node server is intended for a trusted local network. The public Sites build runs the simulation in a host browser Web Worker and uses a separate room service. Some Wi-Fi networks block connections between devices. Both clients can also connect from separate browser windows on one computer for testing.
 
 ## Win the match
 
@@ -35,7 +39,9 @@ Use **Loadout** to pick your starting weapon and shared attachment. Click a slot
 | Q and F | Smoke, flash, shockwave, proximity mine, shield bubble, pulse scan, med mist, stasis, EMP, frag | 16–28 seconds per slot |
 | Z       | Spikes, poison gas, barrier, snare, alarm                                                       | 36–48 seconds          |
 
-A bubble blocks shots in both directions. A barrier blocks movement and shots. Place it on open ground away from terminals. Deploying a trap replaces your previous trap. Shockwaves can also launch you. Pulse scans and alarms mark opponents on your map.
+A bubble blocks shots in both directions. A barrier blocks movement and shots. Place it on a level surface away from terminals. Deploying a trap replaces your previous trap. Shockwaves can also launch you.
+
+A **pulse scan** covers an 18 m radius for eight seconds. An **alarm** triggers within 5 m on its floor and then scans a 14 m radius for twelve seconds. During either scan, a red diamond tracks opponents in your view through walls and floors. Red dots also appear on the tactical map and minimap. Tracking continues for **three seconds** after an opponent leaves the last active scan or the field expires. Re-entry refreshes the timer.
 
 On **Teammates**, select Atlas, Echo, Nova or Scout. Pick a weapon and attachment for each. Rifle users favor medium range. Snipers engage at longer distances and pistol users move faster and close the gap. Laser sights improve accuracy in motion, thermal optics detect through smoke and stabilizers improve follow-up shots. Teammate equipment stays locked through the match, including reconnects.
 
@@ -45,7 +51,7 @@ Press **M** to select a teammate by marker or name, or choose **All four**. Clic
 
 ## Ride a Joyride
 
-[Joyride golf carts](previews/joyride.png) are parked around campus and shown in gold on the map. Walk up to one and press **E** to get in, then press it again to hop out. Each cart seats four: the driver, a front passenger, the middle row and the back row. The first person aboard drives.
+[Joyride golf carts](previews/joyride.png) are parked around campus and shown in gold on the map. Walk up to one and press **E** to get in, then press it again to hop out. Each cart has four seats including the driver, a front passenger and two rear riders. The first person aboard drives.
 
 - Press **X** to move to the next seat. If a teammate is already there, the two of you trade places.
 - Everyone except the driver can aim, fire and reload while riding. Gadgets stay stowed until you get out.
@@ -68,7 +74,7 @@ Press **L** at a friendly terminal to change your own equipment and select **App
 | Control                       | Action                                                                      |
 | ----------------------------- | --------------------------------------------------------------------------- |
 | W A S D, mouse                | Move and look. Click the game to capture the pointer.                       |
-| Left click / V                | Fire / toggle aim. Holding right-click also works.                          |
+| Left click / V                | Fire / hold to aim. Holding right-click also works.                          |
 | Shift, C or Ctrl, Space       | Sprint, crouch, jump                                                        |
 | 1 / 2 / 3                     | AR-28 rifle / SR-7 sniper / P-12 pistol                                     |
 | R                             | Reload. Reloading with rounds left is faster and retains a chambered round. |
@@ -88,31 +94,33 @@ Press **L** at a friendly terminal to change your own equipment and select **App
 
 The [loadout bar](previews/loadout-bar.png) shows loaded rounds and selection keys for all three weapons. The raised slot marks the active weapon. Gadget icons dim and show seconds left as they recharge. The right meter tracks the active magazine or reload progress.
 
-See the [Joyride](previews/joyride.png), [lounge](previews/lounge.png), [stadium](previews/stadium.png), [shield bubble](previews/checkpoint.png), [loadout](previews/loadout.png) and [teammates](previews/teammates.png). The [earlier golden-hour preview](previews/golden-hour.mp4) uses scripted camera movement and predates the interiors and terminal update. Compare the same view of the Quad [before](previews/quad-before.png) and [after](previews/quad-golden-hour.png) the lighting and modeling update.
+See the [Joyride](previews/joyride.png), [lounge](previews/lounge.png), [stadium](previews/stadium.png), [shield bubble](previews/checkpoint.png), [loadout](previews/loadout.png) and [teammates](previews/teammates.png). These older screenshots show the previous arena. The [earlier golden-hour preview](previews/golden-hour.mp4) uses scripted camera movement and predates the interiors and terminal update. Compare the same view of the Quad [before](previews/quad-before.png) and [after](previews/quad-golden-hour.png) the lighting and modeling update.
 
 Open **Settings** with the gear on the title screen or from the match menu. Changes are saved in this browser.
 
-- **Render scale** controls the internal resolution. Try 0.75 on slower GPUs. Hardware acceleration makes a large difference. The first session loads about 18 MB of local surface maps and sky data.
+- **Render scale** controls the internal resolution. Try 0.75 on slower GPUs. Hardware acceleration makes a large difference. The first session loads roughly 45 MB of local surface maps and sky data.
 - **Volumetric haze** sets the density of the sunlit fog. The default is 1. Lower it toward 0.45 to improve visibility in the distance.
 - **Motion blur** affects camera movement. Set it to 0 to switch it off. Aiming disables blur automatically. The weapon and HUD stay sharp.
-- **Lens flare & chromatic aberration** toggles the lens effects. **Reduce flash brightness** dims the flash overlay, fire particles and burst lighting. It also softens camera shake and removes the shockwave distortion when a cart explodes.
+- **Lens effects & distortion** toggles the lens effects. **Reduce flash brightness** dims the flash overlay, fire particles and burst lighting.
 
 ## The arena
 
-The map compresses Tuscaloosa into a 316 by 216 game-metre outdoor arena. The Strip and Rounders are on the west end of University Boulevard. The stadium sits southwest of the Quad. Denny Chimes and Gorgas Library mark the south and north ends of the Quad. The Student Center lies northwest, with Fraternity Row east and Sorority Row south. All 43 building footprints have traversable ground-level spaces with front and rear openings. These include a library with stacks and reading rooms, lecture halls, lounges, residences, shops, a stadium concourse and a playing field. Upper floors and spectator seating are scenery. Interiors, distances, street connections, cover and capture zones are fictionalized. This is an independent game with original team and character designs.
+Combat uses the same full-scale landscape as [Walk the Quad](QUAD.md). Both read the mapped roads, paths, building outlines and trees in `public/quad.json`. The game places five terminals and six four-seat [Joyrides](previews/quad-joyride.jpg) in that landscape. The two teams start within boarding distance of a parked cart. Pedestrians only appear in the walking tour.
 
-The layout draws on [UA's campus map collection](https://alabamamaps.ua.edu/contemporarymaps/campus/), the [orientation map](https://parents.sl.ua.edu/wp-content/uploads/sites/29/2025/01/PandFP-OrientationMap-2025-accessible.pdf), the [Quad map](https://uagameday.com/wp-content/uploads/2019/08/Quad-map-1.pdf), and [Rounders' listing](https://roundersonthestrip.com/contact/).
+Press **M** to see the tactical map. The gold stair marks identify 136 buildings with fictional two-storey play spaces. Walk through the signed entrance and take the stairs to reach the upper gallery. The minimap zooms and follows your floor. Floor slabs block shots and separate pickups and equipment. Squad members can follow orders up and down the stairs. The landmark buildings retain the tour’s limited access.
+
+The current map supersedes the compressed layout from the original KMZ and text offsets. The [geometry notes](map-tools/SOURCE.md) describe the projection and its limits. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
 
 ## Development
 
 - `npm test` runs the simulation tests. With the server running, `npm run test:live` opens three loopback clients to test room membership, order privacy, movement synchronization, disconnects, and practice isolation.
 - `server.js` serves the game and runs a 30 Hz authoritative simulation. Clients send input and receive snapshots at 15 Hz during play.
-- `game.js` owns combat, objectives, inventory and vehicles. `equipment.js` simulates gadgets using parameters in `public/rules.js`. `navigation.js` caches shared route fields, with a wider graph that keeps carts on the streets. `public/world.js` defines the campus and collision geometry used by server and client.
-- `public/interiors.js` defines the floor plans shared by physics, navigation, the map and the renderer. `public/furnish.js` builds the furnishings and controls the nearest interior lights. `public/campus.js`, `grove.js` and `models.js` build the landmarks, vegetation, operators and first-person equipment. Instancing, distance culling and two detail levels for characters and carts keep the scene manageable.
-- `public/cart.js` models the Joyride in code, including its lettering, stickers and the damage shader that spreads soot, embers and dents. `public/fleet.js` animates the carts: suspension, steering, smoke, fire, the explosion and its loose parts. Seats, health and timings are in `public/rules.js`.
+- `game.js` and `equipment.js` run the match and equipment logic. `navigation.js` handles squad and vehicle routing.
+- `public/arena.js` and `public/world.js` provide shared collision geometry and movement. `public/landscape.js` builds the environment in both modes. The walking tour alone imports `crowd.js`. The simulation uses the precomputed static scenery in `props.json`.
+- `public/lofts.js` fits rooms to mapped shells and supplies the same oriented boxes to navigation, collision, the tactical map and `loft-art.js`. `public/cart.js` and `public/fleet.js` model and animate the Joyrides.
 - `public/materials.js` layers large-scale weathering over tiled PBR textures. A low directional light lines up with the HDR sky. A cached 4096 × 2048 shadow map handles fixed objects and a separate 2048 × 2048 map follows nearby moving objects.
-- `public/camera.js` traces 12 samples per fog pixel through the sun shadows at half width and height. The final pass combines the scene, depth-aware camera blur, contact shadows, bloom, the weapon layer, a warm color grade and ACES tone mapping.
-- `public/particles.js` uses instanced GPU particles for sparks, dust, muzzle flashes, smoke, gas, burning fuel and explosive bursts. Flash grenades and triggered traps produce the bursts. Damage and hit detection are still controlled by the simulation. `public/render.js` animates the scene and integrates these effects.
+- `public/camera.js` traces 12, 26 or 40 samples per fog pixel through the sun shadows at half width and height. The final pass combines the scene, depth-aware camera blur, contact shadows, bloom, the weapon layer, a warm color grade and ACES tone mapping.
+- `public/particles.js` uses instanced GPU particles for sparks, dust, muzzle flashes, smoke, gas and explosive bursts. Flash grenades and triggered traps produce the bursts. Damage and hit detection are still controlled by the simulation. `public/render.js` animates the scene and integrates these effects.
 - `public/app.js`, `map.js`, and `audio.js` handle controls, UI, squad orders and synthesized effects. The [menu illustration and generation prompt](ART.md) are separate from the real-time scene.
 - Dependencies are Three.js, ws and Fontsource packages for Anton, Barlow Condensed and Inter. All runtime assets are served locally.
 
@@ -121,4 +129,4 @@ The layout draws on [UA's campus map collection](https://alabamamaps.ua.edu/cont
 The textures and HDR environment in `public/assets/surfaces` come from [Poly Haven under CC0](https://polyhaven.com/license).
 
 - The sky uses [Qwantani Sunset (Pure Sky)](https://polyhaven.com/a/qwantani_sunset_puresky) by Greg Zaal and Jarod Guest.
-- The six surface sets are [Red Brick 03](https://polyhaven.com/a/red_brick_03), [Asphalt 02](https://polyhaven.com/a/asphalt_02), [Concrete Pavement 03](https://polyhaven.com/a/concrete_pavement_03), [Leafy Grass](https://polyhaven.com/a/leafy_grass), [Tree Bark 03](https://polyhaven.com/a/tree_bark_03) and [Metal Plate](https://polyhaven.com/a/metal_plate). Each includes 1K color, OpenGL normal and packed occlusion, roughness and metalness maps.
+- The original six surface sets are [Red Brick 03](https://polyhaven.com/a/red_brick_03), [Asphalt 02](https://polyhaven.com/a/asphalt_02), [Concrete Pavement 03](https://polyhaven.com/a/concrete_pavement_03), [Leafy Grass](https://polyhaven.com/a/leafy_grass), [Tree Bark 03](https://polyhaven.com/a/tree_bark_03) and [Metal Plate](https://polyhaven.com/a/metal_plate). Each includes 1K color, OpenGL normal and packed occlusion, roughness and metalness maps.

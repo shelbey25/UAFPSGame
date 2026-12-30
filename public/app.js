@@ -4,7 +4,7 @@ import { callsigns, SQUAD, loadout, roster, HOLD, joyride } from './rules.js'
 import { icon } from './icons.js'
 import { mapDraw, orderText } from './map.js'
 import { sound, volume, motor } from './audio.js'
-import { kits, teams, X, Z, RADIUS, LIMIT, DURATION, distance, clamp, rayWall } from './world.js'
+import { kits, teams, X, Z, minX, minZ, RADIUS, LIMIT, DURATION, distance, clamp, rayWall } from './world.js'
 const $ = (id) => document.getElementById(id)
 const hide = (id, v = true) => ($(id).hidden = v)
 const html = (id, v) => {
@@ -16,7 +16,10 @@ const roomParam = new URLSearchParams(location.search)
   .replace(/[^A-Z0-9]/g, '')
   .slice(0, 5)
 const settings = {
-  fov: 74,
+  fov: 78,
+  bodycam: !matchMedia('(prefers-reduced-motion: reduce)').matches,
+  bloom: 1,
+  quality: 2,
   resolution: 1,
   sensitivity: 1,
   volume: 0.55,
@@ -53,7 +56,6 @@ let state,
   toastTimer
 let fallback = false,
   active = false,
-  ads = false,
   firing = false,
   yaw = 0,
   pitch = 0,
@@ -71,6 +73,7 @@ const inMatch = () => active && state?.winner === null && !dialog && $('tactical
 const playing = () => inMatch() && !state.units[team].dead
 // After a cart takes you out, watch the explosion for a moment before choosing a terminal.
 const watching = () => inMatch() && !!state.units[team].dead && performance.now() < replay
+const aiming = () => playing() && state.units[team].seat !== 0 && (keys.has('KeyV') || keys.has('Mouse2'))
 const send = (m) => {
   if (ws?.readyState === 1) ws.send(JSON.stringify(m))
 }
@@ -147,8 +150,8 @@ function panel(id, title, contents) {
 const ctrlRows = [
   ['W A S D', 'Move / drive'],
   ['Mouse', 'Look · Drag if unlocked'],
-  ['Click / V', 'Fire / toggle aim'],
-  ['RMB', 'Hold to aim (optional)'],
+  ['Left click', 'Fire'],
+  ['V / RMB', 'Hold to aim'],
   ['Shift', 'Sprint'],
   ['Space', 'Jump / brake'],
   ['Ctrl / C', 'Crouch'],
@@ -182,7 +185,9 @@ function preferences() {
       ['volume', 'Sound volume', 0, 1, 0.05],
       ['sensitivity', 'Mouse sensitivity', 0.2, 2.5, 0.1],
       ['fov', 'Field of view', 60, 95, 1],
-      ['resolution', 'Render scale', 0.5, 1.35, 0.05],
+      ['quality', 'Lighting detail', 1, 3, 1],
+      ['resolution', 'Render scale', 0.5, 1.65, 0.05],
+      ['bloom', 'Bloom', 0, 2, 0.05],
       ['blur', 'Motion blur', 0, 1, 0.02],
       ['fog', 'Volumetric haze', 0.45, 1.45, 0.05],
     ]
@@ -210,7 +215,8 @@ function preferences() {
       )
       .join('') +
       [
-        ['optics', 'Lens flare & chromatic aberration'],
+        ['bodycam', 'Body camera motion'],
+        ['optics', 'Lens effects & distortion'],
         ['reduce', 'Reduce flash brightness'],
       ]
         .map(
@@ -290,7 +296,7 @@ function lobby(m) {
 function clearInput() {
   motor(null)
   keys.clear()
-  ads = firing = drag = false
+  firing = drag = false
   hide('scoresheet')
   if (active) sendInput()
 }
@@ -400,7 +406,7 @@ function drawOrders() {
   if (!active) {
     html(
       'orders',
-      '<h3>Control terminals</h3><p>Hold E at a terminal for 8 seconds to secure a checkpoint. Each checkpoint earns one point per second. Reach 600 points, lead at seven minutes, or eliminate a team with no checkpoints.</p><p>Collect ammo with B or update your equipment with L at a friendly terminal. Use this map during a match to direct individual teammates.</p>' +
+      '<h3>Control terminals</h3><p>Hold E at a terminal for 8 seconds to secure a checkpoint. Each checkpoint earns one point per second. Reach 600 points, lead at seven minutes, or eliminate a team with no checkpoints.</p><p>Collect ammo with B or update your equipment with L at a friendly terminal. Gold steps mark stairs. Walk up to reach the second floor. During a match, click the map to direct teammates.</p>' +
         btn('close', 'Back to play', true),
     )
     return
@@ -437,20 +443,20 @@ $('map').onclick = (e) => {
   if (!active || !state) return
   const rect = $('map').getBoundingClientRect()
   const v = {
-    x: (((e.clientX - rect.left) / rect.width) * 2 - 1) * X,
-    z: (((e.clientY - rect.top) / rect.height) * 2 - 1) * Z,
+    x: minX + ((e.clientX - rect.left) / rect.width) * 2 * X,
+    z: minZ + ((e.clientY - rect.top) / rect.height) * 2 * Z,
   }
   const nearest = (a) => a.sort((a, b) => distance(a, v) - distance(b, v))[0]
   const ally = nearest(state.units.filter((u) => u.team === team && u.id >= 2 && !u.dead))
   if (['attack', 'defend'].includes(selectedOrder)) {
     const z = nearest([...state.zones])
-    if (distance(z, v) > RADIUS) {
+    if (distance(z, v) > Math.max(RADIUS, (20 * X) / rect.width)) {
       toast('Select a terminal on the map')
       return
     }
     order(selectedOrder, { zone: z.id })
     selectedOrder = 'move'
-  } else if (ally && distance(ally, v) < Math.max(2.3, 3000 / rect.width) && !e.shiftKey) {
+  } else if (ally && distance(ally, v) < Math.max(4, 10500 / rect.width) && !e.shiftKey) {
     group = ally.slot
     selectedOrder = 'move'
   } else {
@@ -568,7 +574,7 @@ function input() {
     pitch,
     f: +held('KeyW') - held('KeyS'),
     s: +held('KeyD') - held('KeyA'),
-    aim: ads && on,
+    aim: aiming(),
     use: !!held('KeyE'),
     fire: firing && on,
     run: held('ShiftLeft') || held('ShiftRight'),
@@ -576,8 +582,16 @@ function input() {
     crouch: held('KeyC') || held('ControlLeft'),
   }
 }
+function showAim(ads) {
+  hide('scope', !ads || state.units[team].weapon !== 1 || !!state.me.reload)
+  $('aim').classList.toggle('ads', ads)
+}
 function sendInput() {
-  if (active) send(input())
+  if (!active) return
+  const i = input()
+  // Reflect press and release locally, even between server snapshots.
+  showAim(i.aim)
+  send(i)
 }
 setInterval(sendInput, 1000 / 30)
 function chooseSpawn(id) {
@@ -627,7 +641,6 @@ window.onkeydown = (e) => {
   keys.add(k)
   const item = ['KeyQ', 'KeyF', 'KeyZ'].indexOf(k)
   if (item !== -1) send({ type: 'item', id: state.me.gear[item] })
-  if (k === 'KeyV') ads = !ads
   if (k === 'KeyL') {
     refit()
     return
@@ -661,17 +674,17 @@ $('view').onmousedown = (e) => {
     if (e.button === 0 && !fallback) return
   }
   if (e.button === 0) firing = true
-  if (e.button === 2) ads = true
+  if (e.button === 2) keys.add('Mouse2')
   sendInput()
 }
 document.onmouseup = (e) => {
   if (e.button === 0) firing = drag = false
-  if (e.button === 2) ads = false
+  if (e.button === 2) keys.delete('Mouse2')
   sendInput()
 }
 document.onmousemove = (e) => {
   if (!playing() || (!document.pointerLockElement && !drag)) return
-  const sens = settings.sensitivity * 0.0021 * (ads ? (state.units[team].weapon === 1 ? 0.25 : 0.63) : 1)
+  const sens = settings.sensitivity * 0.0021 * (aiming() ? (state.units[team].weapon === 1 ? 0.25 : 0.63) : 1)
   yaw = (yaw + e.movementX * sens) % (Math.PI * 2)
   pitch = clamp(pitch - e.movementY * sens, -1.45, 1.45)
 }
@@ -817,7 +830,6 @@ function update(m) {
     pitch = me.pitch
   }
   state = m
-  if (me.dead || driving) ads = false
   if (cart && prev && (prev.car !== me.car || prev.seat !== me.seat)) {
     const chauffeur = m.units[cart.seats[0]]
     note(
@@ -950,10 +962,18 @@ function update(m) {
   if (!$('scoresheet').hidden) html('scoresheet', scores(m))
   const info = m.me,
     car = me.car >= 0,
+    ads = aiming(),
     burning = cart?.hp <= joyride.burn
   const side = (c) => m.units[c.seats.find((id) => id >= 0)]?.team ?? -1
   const near = m.cars
-    .filter((c) => !c.wreck && distance(me, c) < 5 && c.seats.includes(-1) && [-1, team].includes(side(c)))
+    .filter(
+      (c) =>
+        me.y <= 1.2 &&
+        !c.wreck &&
+        distance(me, c) < 5 &&
+        c.seats.includes(-1) &&
+        [-1, team].includes(side(c)),
+    )
     .sort((a, b) => distance(a, me) - distance(b, me))[0]
   const lift = !near
     ? ''
@@ -1049,9 +1069,8 @@ function update(m) {
   )
   html('banner', m.time < 0 ? teams[team] + '  /  ' + Math.ceil(-m.time) : '')
   $('flash').style.opacity = Math.min(info.flash, 1) * (settings.reduce ? 0.3 : 1)
-  hide('scope', !ads || me.weapon !== 1 || !!info.reload || !!me.dead || driving)
+  showAim(ads)
   hide('aim', driving || !!me.dead)
-  $('aim').classList.toggle('ads', ads)
   motor(car && playing() ? me.speed : null)
   if (me.speed > 1 && !me.dead && !car && lastState > step) {
     sound('step')
@@ -1062,13 +1081,13 @@ function update(m) {
     alarm = lastState + 480
   }
 }
-function labels() {
+function labels(ads) {
   const me = state.units[team]
   const points = []
   const seen = []
   for (const z of [...state.zones].sort((a, b) => distance(a, me) - distance(b, me))) {
     const d = Math.round(distance(z, me))
-    if (d > 126 || (ads && d > 42)) continue
+    if (d > 625 || (ads && d > 95)) continue
     const p = renderer.project(z.x, 5.9, z.z)
     if (!p || seen.some((q) => Math.abs(p[0] - q[0]) < 52 && Math.abs(p[1] - q[1]) < 52)) continue
     seen.push(p)
@@ -1087,14 +1106,21 @@ function labels() {
     )
   }
   for (const box of state.drops) {
-    if (distance(box, me) > 12 || ads || me.dead) continue
-    const p = renderer.project(box.x, 1.16, box.z)
+    if (distance(box, me) > 12 || Math.abs(box.y - me.y) > 2 || ads || me.dead) continue
+    const p = renderer.project(box.x, box.y + 1, box.z)
     if (p)
       points.push('<div class="supplyMarker" style="left:' + p[0] + 'px;top:' + p[1] + 'px">+ Ammo</div>')
   }
   for (const u of state.units) {
-    if (u.id === team || u.dead || u.team !== team || distance(u, me) > 55) continue
-    if (u.car >= 0 && u.car === me.car) continue
+    if (u.id === team || u.dead) continue
+    if (u.team !== team) {
+      if (!u.reveal) continue
+      const height = u.car >= 0 ? 2.5 : u.crouch ? 1.65 : 2.16
+      const p = renderer.project(u.x, u.y + height, u.z)
+      if (p) points.push('<div class="scanMarker" style="left:' + p[0] + 'px;top:' + p[1] + 'px"></div>')
+      continue
+    }
+    if (distance(u, me) > 55 || (u.car >= 0 && u.car === me.car)) continue
     const p = renderer.project(u.x, u.y + (u.car >= 0 ? 2.45 : 2.16), u.z)
     if (p) points.push('<div class="friendly" style="left:' + p[0] + 'px;top:' + p[1] + 'px">⌄</div>')
   }
@@ -1127,10 +1153,10 @@ function frame(now) {
   const i = input()
   renderer.draw(state, team, i, settings, dt, (now - lastState) * 0.001)
   // A passenger's view swings with the cart, but holds steady on target while aiming or firing.
-  if (state.units[team].seat > 0 && !ads && !firing) yaw = (yaw + renderer.swing) % (Math.PI * 2)
+  if (state.units[team].seat > 0 && !i.aim && !firing) yaw = (yaw + renderer.swing) % (Math.PI * 2)
   mapDraw($('radar'), state, team, yaw, true)
   html('notice', now < noticeUntil ? notice : '')
-  if (live) labels()
+  if (live) labels(i.aim)
   else html('inworld', '')
 }
 requestAnimationFrame(frame)

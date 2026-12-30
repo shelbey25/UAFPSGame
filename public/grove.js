@@ -1,5 +1,5 @@
 import * as T from './three.module.js'
-import { buildings, streets, walks, rng } from './world.js'
+import { rng } from './random.js'
 import { texture } from './materials.js'
 
 // Small twigs and leaves are alpha-tested. Branch and trunk forks are solid mesh.
@@ -58,13 +58,15 @@ function branchTexture() {
 const limb = new T.CylinderGeometry(0.31, 0.51, 1, 7, 1, true)
 const trunk = new T.CylinderGeometry(0.34, 0.54, 1, 15, 3, true)
 const plane = new T.PlaneGeometry(1, 1)
-export function vegetation(scene) {
+export function vegetation(scene, quad) {
   const rand = rng(83)
   const crowns = [],
     blades = [],
     litter = [],
     update = []
-  const oak = [0x94a645, 0xab9c37, 0xc89735, 0x9b9136, 0xcc6e25, 0x95a748, 0x748c33, 0xafbc51]
+  const oak = quad
+    ? [0x829437, 0x809434, 0x6b8b32, 0x61792c, 0x538031, 0x72853a, 0x899338, 0x9b9934]
+    : [0x94a645, 0xab9c37, 0xc89735, 0x9b9136, 0xcc6e25, 0x95a748, 0x748c33, 0xafbc51]
   const temp = new T.Object3D()
   function segment(b, start, end, diameter, main = false) {
     const dir = end.clone().sub(start),
@@ -103,10 +105,10 @@ export function vegetation(scene) {
       crowns.push([x, y, z, scale, scale * 0.97, l, rand() * 6.28, (rand() - 0.5) * 1.98, rand() * 6.28])
     }
   }
-  function tree(b, x, z) {
-    const far = Math.abs(x) > 158 || Math.abs(z) > 108
-    const height = 6.9 + rand() * 3.85,
-      rad = 3.1 + rand() * 1.94,
+  function tree(b, x, z, age = 1) {
+    const far = Math.abs(x) > 195 || z < -245 || z > 60
+    const height = (6.9 + rand() * 3.85) * age,
+      rad = (3.1 + rand() * 1.94) * age,
       tone = oak[Math.floor(rand() * oak.length)]
     const base = new T.Vector3(x, -0.06, z)
     const fork = base.clone().add(new T.Vector3(rand() * 0.51 - 0.26, height * 0.37, rand() * 0.54 - 0.27))
@@ -125,15 +127,15 @@ export function vegetation(scene) {
       v.y -= 0.48
       segment(b, p, v, 0.32 - i * 0.013)
       segment(b, v, t, 0.187 - i * 0.006)
-      sprout(t, far ? 4 : 3.1, tone, a, far ? 4 : 5)
+      sprout(t, (far ? 4 : 3.5) * age, tone, a, far ? 5 : 7)
       if (!far) {
         const u = t.clone().add(new T.Vector3(-dz * 1.32, 0.36 + rand() * 0.94, dx * 1.32))
         segment(b, v, u, 0.115)
-        sprout(u, 2.36, tone, a, 4)
-        sprout(v, 1.82, tone, a, 2)
+        sprout(u, 2.76 * age, tone, a, 5)
+        sprout(v, 2.36 * age, tone, a, 4)
       }
     }
-    sprout(tip, 4.1, tone, 1, far ? 4 : 7)
+    sprout(tip, 4.4 * age, tone, 1, far ? 4 : 7)
     if (far) return
     for (let j = 0; j < 6; j++) {
       const a = j * 1.047
@@ -199,7 +201,7 @@ export function vegetation(scene) {
           vec3 root=instanceMatrix[3].xyz;
           float wind=sin(clock*1.34+root.x*.64+root.z*.32)*.033;
           transformed.x+=wind*length(position.xy);
-          lightness=clamp(.46+root.y*.048+position.y*.34+dot(normalize(instanceMatrix[2].xyz),vec3(.8,.25,-.2))*.33,.31,1.4);
+          lightness=clamp(.37+min(14.,root.y)*.048+position.y*.31+dot(normalize(instanceMatrix[2].xyz),vec3(-.82,.25,.27))*.33,.24,1.36);
         `,
         )
       shader.fragmentShader =
@@ -207,7 +209,7 @@ export function vegetation(scene) {
         shader.fragmentShader.replace(
           '#include <opaque_fragment>',
           `
-        outgoingLight*=mix(vec3(.35,.43,.56),vec3(1.55,1.06,.57),lightness*lightness*.65);
+        outgoingLight*=mix(vec3(.16,.24,.37),vec3(1.38,1.21,.73),lightness*lightness*.65);
         #include <opaque_fragment>
       `,
         )
@@ -236,23 +238,18 @@ export function vegetation(scene) {
     partition(crowns, spray, leaves, true, 230)
     const petal = new T.CircleGeometry(0.48, 6)
     partition(litter, petal, new T.MeshBasicMaterial({ side: T.DoubleSide }), false, 48)
-    const invalid = [
-      ...buildings.map((o) => [o.x, o.z, o.w, o.d]),
-      ...streets.map(([x, z, w, d]) => [x, z, w + 4, d + 4]),
-      ...walks,
-    ]
-    for (let i = 0; i < 34000; i++) {
-      const x = rand() * 296 - 148,
-        z = rand() * 196 - 98
-      if (invalid.some(([a, b, w, d]) => Math.abs(x - a) < w * 0.5 && Math.abs(z - b) < d * 0.5)) continue
-      const h = 0.07 + rand() * 0.141
+    for (let i = 0; i < 51000; i++) {
+      const x = (rand() * 2 - 1) * 195,
+        z = (rand() * 2 - 1) * 139 - 95
+      if (quad(x, z, 0.12) || x * x + z * z < 96) continue
+      const h = 0.053 + rand() * 0.067
       blades.push([
         x,
         h * 0.4,
         z,
         0.34,
         h,
-        new T.Color([0x62692c, 0x7d7437, 0x606324][i % 3]),
+        new T.Color((quad ? [0x566222, 0x626c2a, 0x444e1e] : [0x686c2b, 0x7d7437, 0x606324])[i % 3]),
         rand() * 6.28,
         rand() * 0.32,
         0,
@@ -280,8 +277,8 @@ export function vegetation(scene) {
       breeze.value = time
       for (const { o, center, count, range } of update) {
         const d = center.distanceTo(eye)
-        o.visible = bake || d < range
-        o.count = bake || d < 85 ? count : Math.ceil(count * 0.62)
+        o.visible = (bake && d < 255) || d < range
+        o.count = d < 85 ? count : Math.ceil(count * 0.62)
       }
     }
   }

@@ -1,6 +1,6 @@
 import { icon, weaponIcon } from './icons.js'
 import { callsigns, gadget, joyride, REDEPLOY } from './rules.js'
-import { kits, mods, teams, zones, X, Z } from './world.js'
+import { kits, mods, teams, zones, minX, minZ, X, Z } from './world.js'
 import { mapDraw } from './map.js'
 
 const get = (id) => document.getElementById(id)
@@ -74,7 +74,7 @@ export function hudBar(me, info) {
       ? 'Joyride · Space to brake'
       : info.reload
         ? 'Reloading'
-        : kits[w].name + '  /  ' + mods[info.mod] + '  ·  V Aim',
+        : kits[w].name + '  /  ' + mods[info.mod] + '  ·  Hold V to aim',
   )
   ammo.classList.toggle('low', !driving && !info.reload && loaded <= kits[w].mag * 0.2)
   meter(ammo, driving ? me.speed / 29 : info.reload ? 1 - info.reload / info.total : loaded / kits[w].mag)
@@ -143,8 +143,8 @@ const locations = zones.map((z, i) => {
   option.innerHTML = `<kbd>${z.id}</kbd><span>${z.name}<small></small></span>${icon('arrows')}`
   pin.innerHTML = '<span>' + z.id + '</span>'
   pin.setAttribute('aria-label', 'Deploy at ' + z.name)
-  pin.style.left = (0.5 + z.x / (X * 2)) * 100 + '%'
-  pin.style.top = (0.5 + z.z / (Z * 2)) * 100 + '%'
+  pin.style.left = ((z.x - minX) / (X * 2)) * 100 + '%'
+  pin.style.top = ((z.z - minZ) / (Z * 2)) * 100 + '%'
   get('destinations').append(option)
   get('locations').append(pin)
   return { option, pin }

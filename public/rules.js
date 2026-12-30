@@ -33,7 +33,7 @@ export const gadget = [
   ['Shockwave', 19, 'Launches nearby players, including you', '#b790ff'],
   ['Proximity mine', 26, 'Arms on landing and bursts near rivals', '#ff794d'],
   ['Shield bubble', 28, 'Blocks shots both ways for 10s', '#6cd9ff'],
-  ['Pulse scan', 22, 'Marks nearby rivals on your map for 8s', '#ee99ff'],
+  ['Pulse scan', 22, '8s scan through walls · Marks last 3s after exit', '#ee99ff'],
   ['Med mist', 24, 'Restores nearby allies for 9s', '#69ffc1'],
   ['Stasis', 21, 'Slows rivals inside for 8s', '#8ab4ff'],
   ['EMP', 23, 'Disables enemy devices and gear for 7s', '#ffda73'],
@@ -42,7 +42,7 @@ export const gadget = [
   ['Poison gas', 46, 'Releases a gas cloud for 8s', '#b4ed65'],
   ['Barrier', 48, 'Deploys solid cover for 28s', '#77caff'],
   ['Snare', 38, 'Roots one rival briefly', '#c69bff'],
-  ['Alarm', 36, 'Marks nearby rivals for 12s', '#ff89ba'],
+  ['Alarm', 36, 'Triggers a 12s scan · Marks last 3s after exit', '#ff89ba'],
 ].map(([name, cd, desc, color], id) => ({ name, cd, desc, color, id, trap: id >= 10 }))
 export const defaultSquad = [
   { weapon: 0, mod: 0 },
@@ -72,5 +72,6 @@ export const fields = { 4: 5.6, 5: 18, 6: 6, 7: 6, 11: 6.5, 14: 14 }
 export function barrierBox(s) {
   const w = s.axis ? 0.22 : 2.15,
     d = s.axis ? 2.15 : 0.22
-  return { l: s.x - w, r: s.x + w, t: s.z - d, b: s.z + d, h: 2.5 }
+  const base = Math.max(0, (s.y ?? 0.1) - 0.1)
+  return { l: s.x - w, r: s.x + w, t: s.z - d, b: s.z + d, base, h: base + 2.5 }
 }

@@ -97,3 +97,80 @@ export function sound(kind, level = 1, pan = 0) {
   } else if (kind === 'capture') play(590, 0.13, 0.4, 0, false, 0, 1.5)
   else play(1350, 0.072, 0.065)
 }
+
+// Single bell strikes, with a slow beating pair of rims and a longer hum.
+// The tower has a fixed position in the world, including in the walking tour.
+export function chimeClock() {
+  let remaining = 7
+  return (dt, eye, yaw, tower = { x: 0, z: 0 }) => {
+    remaining -= dt
+    if (remaining > 0 || !ctx) return
+    remaining = 66
+    const x = tower.x - eye.x,
+      z = tower.z - eye.z
+    const d = Math.hypot(x, z, 24),
+      pan = (x * Math.cos(yaw) + z * Math.sin(yaw)) / d
+    const mix = 0.125 / (1 + Math.pow(d / 104, 1.4))
+    const t = ctx.currentTime
+    for (const [partial, vol, decay] of [
+      [0.5, 0.38, 9],
+      [1, 0.65, 7],
+      [1.004, 0.31, 6.9],
+      [1.191, 0.34, 5.8],
+      [1.51, 0.19, 4],
+      [2, 1, 4.2],
+      [2.514, 0.28, 2.3],
+      [3.008, 0.28, 1.6],
+      [4.18, 0.12, 0.8],
+      [5.43, 0.084, 0.45],
+    ]) {
+      const osc = ctx.createOscillator(),
+        amp = ctx.createGain(),
+        panner = ctx.createStereoPanner()
+      osc.frequency.value = partial * 294
+      panner.pan.value = pan
+      amp.gain.setValueAtTime(0, t)
+      amp.gain.linearRampToValueAtTime(mix * vol, t + 0.009)
+      amp.gain.exponentialRampToValueAtTime(0.00001, t + decay)
+      osc.connect(amp).connect(panner).connect(master)
+      osc.start(t)
+      osc.stop(t + decay + 0.02)
+    }
+    play(3900, 0.28 * mix, 0.16, 0, true, pan)
+  }
+}
+export function outdoorSound() {
+  let nextBird = 3
+  if (!ctx) return () => {}
+  const breeze = ctx.createBufferSource(),
+    gain = ctx.createGain(),
+    filter = ctx.createBiquadFilter()
+  breeze.buffer = noise
+  breeze.loop = true
+  filter.type = 'lowpass'
+  filter.frequency.value = 640
+  gain.gain.value = 0.065
+  breeze.connect(filter).connect(gain).connect(master)
+  breeze.start()
+  return (dt, inside, walking, paved, speed, side) => {
+    const now = ctx.currentTime
+    filter.frequency.setTargetAtTime(
+      inside ? 180 : 690 + 260 * Math.sin(now * 0.62) + 115 * Math.sin(now * 1.46),
+      now,
+      0.24,
+    )
+    gain.gain.setTargetAtTime(inside ? 0.024 : 0.05 + 0.006 * speed, now, 0.26)
+    if (walking) {
+      play(paved ? 420 : 690, 0.12, 0.155, 0, true, side * 0.11)
+      play(125, 0.052, 0.083, 0.009, false, side * 0.12, 0.38)
+      play(paved ? 2000 : 3500, paved ? 0.032 : 0.072, 0.13, 0.058, true, side * 0.145)
+    }
+    nextBird -= dt
+    if (nextBird < 0 && !inside) {
+      nextBird = 3 + Math.random() * 11
+      const pan = Math.random() * 1.8 - 0.9
+      for (let j = 0; j < 3; j++)
+        play(2360 + Math.random() * 650, 0.011, 0.126, j * 0.167, false, pan, j === 1 ? 0.83 : 1.36)
+    }
+  }
+}

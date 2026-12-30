@@ -607,7 +607,9 @@ kbd {
 #tactical {
   flex-direction: column;
   background: #070c13ee;
-  --mw: min(91vw, 144vh, 1600px);
+  --mw: min(93vw, 118vh, 1600px);
+  overflow-y: auto;
+  justify-content:safe center;
 }
 .maphead,
 .mapbody,
@@ -664,14 +666,22 @@ kbd {
   color: #cdd5e1;
 }
 .mapfoot {
-  margin-top: 2vh;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap: 6px clamp(7px,1vw,22px);
+  margin-top: 1.5vh;
   letter-spacing: 0.1em;
   font-size: clamp(10px, 0.9vw, 14px);
   color: #c0c7d2;
 }
-.mapfoot span:last-child {
-  margin-left: auto;
+.mapfoot .stairs {
+  color: #ffda82;
+  font-size: 1.4em;
+  vertical-align: -0.05em;
 }
+.mapfoot > * {white-space:nowrap}
+.mapfoot a {color:inherit;text-transform:none;letter-spacing:.01em}
+.maphead,.mapbody,.mapfoot {flex-shrink:0}
 @media (max-aspect-ratio: 6/5) {
   .art {
     background-position: 57% center;
@@ -781,7 +791,7 @@ kbd {
     justify-content: flex-start;
   }
   .mapbody {
-    max-height: 76vh;
+    max-height: none;
   }
   #orders {
     max-height: 76vh;
@@ -880,6 +890,15 @@ kbd {
   font-size: 26px;
   line-height: 0.5;
   color: #8affdb;
+}
+.scanMarker {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  transform: translate(-50%, -100%) rotate(45deg);
+  border: 3px solid #ff3344;
+  background: #49041299;
+  box-shadow: 0 0 0 1px #190309, 0 0 7px #ff112999;
 }
 #feed {
   right: 2%;
@@ -1659,7 +1678,7 @@ kbd {
   backdrop-filter: blur(12px);
 }
 .dropPanel {
-  width: min(89vw, 132vh, 1340px);
+  width: min(89vw, 120vh, 1340px);
   padding: 3vh 0;
 }
 .dropHead,
@@ -1845,4 +1864,23 @@ kbd {
   #destinations {
     align-self: stretch;
   }
+}
+
+.explore {
+  color: #ffe4b7;
+  text-transform: uppercase;
+  font-family: var(--display);
+  text-decoration: none;
+  border-color: #efc2879c;
+  background: linear-gradient(110deg,#342316e8,#53352499);
+  display:flex;
+  align-items:center;
+}
+.explore:hover,.explore:focus-visible{background:#653d25e8}
+#play .actions{margin-top:clamp(15px,3.5vh,46px)}
+#play .practice{margin-top:0}
+@media(max-height:670px){
+  #play .actions{margin-top:2vh;gap:1vh}
+  #play .actions .btn{height:7.2vh;min-height:28px}
+  #play h1{font-size:min(13.4vh,23vw)}
 }
