@@ -12,9 +12,11 @@ import {
   look,
   looks,
   canDeploy,
+  area,
   impact,
   EXPLOSIVE,
 } from './public/rules.js'
+import { sweep, steady, recoil, recover, cone, sag, rise, strength, MUZZLE } from './public/ballistics.js'
 import { deploy, updateItems, shieldHit, knockback, strike, burst } from './equipment.js'
 import {
   zones,
@@ -27,7 +29,6 @@ import {
   groundAt,
   indoors,
   distance,
-  rayWall,
   move,
   LIMIT,
   DURATION,
@@ -44,12 +45,14 @@ import {
   separateCars,
 } from './public/world.js'
 import { waypoint, walkable, route, curb } from './navigation.js'
-const dt = 1 / 30
+const dt = 1 / 30,
+  LEG = 15 // Metres of a round's falling path traced as one straight line.
 const blank = () => ({ f: 0, s: 0, run: false, aim: false, fire: false, yaw: 0, pitch: 0 })
 const idle = { f: 0, s: 0 },
   brake = { f: 0, s: 0, jump: true }
 const viewY = (p) => p.y + (p.car >= 0 ? joyride.eye : p.crouch ? 1.06 : 1.67)
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
+const facing = (m) => ({ yaw: m.yaw % (2 * Math.PI), pitch: clamp(m.pitch, -1.45, 1.45) })
 export function spawnPoint(center, r = 0) {
   for (let i = 0; i < 80; i++) {
     const t = Math.random() * 6.28,
@@ -98,8 +101,7 @@ function reset(p, checkpoint) {
     weapon: p.first,
     crouch: false,
     input: { ...blank(), yaw },
-    kick: 0,
-    velocity: 0,
+    ...steady(),
     target: null,
     nav: 0,
     mark: null,
@@ -196,9 +198,8 @@ export class Game {
     p.gear = next.gear
     p.reload = 0
   }
-  trace(x, y, z, dx, dy, dz, max, pad = 0) {
-    const hit = rayWall(x, y, z, dx, dy, dz, max, pad)
-    return this.walls.length ? rayWall(x, y, z, dx, dy, dz, hit, pad, this.walls) : hit
+  trace(...ray) {
+    return sweep(this.walls, ...ray)
   }
   terminal(p) {
     if (p.dead || p.car >= 0 || p.y > 1.2) return
@@ -249,8 +250,7 @@ export class Game {
     const p = this.units[t]
     if (![m.yaw, m.pitch, m.f, m.s].every(Number.isFinite)) return
     p.input = {
-      yaw: m.yaw % (2 * Math.PI),
-      pitch: clamp(m.pitch, -1.45, 1.45),
+      ...facing(m),
       f: clamp(m.f, -1, 1),
       s: clamp(m.s, -1, 1),
       run: !!m.run,
@@ -338,11 +338,15 @@ export class Game {
     if (p.seat === 0) return
     if (m.type === 'weapon' && [0, 1, 2].includes(m.id) && m.id !== p.weapon) {
       p.weapon = m.id
-      p.reload = 0
+      p.reload = p.spray = 0
       p.cd = Math.max(0.25, p.cd)
     }
     if (m.type === 'reload') this.reload(p)
-    if (m.type === 'item') deploy(this, p, m.id)
+    if (m.type === 'item') {
+      // Throw along the arc they let go on, not where they were looking a tick ago.
+      if (Number.isFinite(m.yaw) && Number.isFinite(m.pitch)) Object.assign(p, facing(m))
+      deploy(this, p, m.id)
+    }
   }
   // Whoever is aboard decides which team a cart belongs to. An empty one is fair game.
   side(c) {
@@ -481,31 +485,37 @@ export class Game {
     p.shield = 0
     p.ammo[p.weapon]--
     p.cd = b ? [0.29, 1.44, 0.34][p.weapon] + Math.random() * 0.12 : k.delay
-    // A passenger braces against the seat, so a moving cart costs less accuracy than running.
-    const pace = p.car >= 0 ? Math.min(p.speed, 12) / 2 : p.speed
-    const error = b
-      ? ([0.052, 0.021, 0.043][p.weapon] + Math.random() * 0.016) *
+    let across, up
+    if (b) {
+      const error =
+        ([0.052, 0.021, 0.043][p.weapon] + Math.random() * 0.016) *
         (p.mod === 2 ? 0.78 : p.mod === 0 && p.speed > 1 ? 0.72 : 1)
-      : k.spread * (p.input.aim ? 0.08 : p.mod === 0 ? 0.46 : 1) * (p.crouch ? 0.65 : 1) * (1 + pace / 10)
-    const yaw = p.yaw + (Math.random() - 0.5) * error,
-      pitch = p.pitch + p.kick + (Math.random() - 0.5) * error
+      across = (Math.random() - 0.5) * error
+      up = (Math.random() - 0.5) * error
+    } else {
+      // Anywhere inside the crosshair, and more often near the middle of it.
+      const off = Math.random() * cone(p, p.input.aim),
+        turn = Math.random() * 2 * Math.PI
+      across = Math.cos(turn) * off
+      up = Math.sin(turn) * off
+    }
+    const yaw = p.yaw + p.veer + across,
+      pitch = p.pitch + p.kick + rise(k) + up
     const dx = Math.sin(yaw) * Math.cos(pitch),
       dz = -Math.cos(yaw) * Math.cos(pitch),
       dy = Math.sin(pitch)
-    const y = viewY(p) - 0.07
-    let hit = this.trace(p.x, y, p.z, dx, dy, dz, k.range),
+    const y = viewY(p) - MUZZLE,
+      at = (d) => ({ x: p.x + dx * d, y: y + dy * d - sag(k, d), z: p.z + dz * d })
+    let { hit, car } = this.fly(p, k, at),
       target = null,
       head = false
-    hit = shieldHit(this.items, p.x, y, p.z, dx, dy, dz, hit)
-    const panel = this.panels(p, p.x, y, p.z, dx, dy, dz, hit)
-    hit = panel.t
     for (const u of this.units) {
       if (u.dead || u.team === p.team) continue
       const x = u.x - p.x,
         z = u.z - p.z,
         len = (x * dx + z * dz) / (dx * dx + dz * dz)
       if (len < 0 || len > hit) continue
-      const height = y + dy * len - viewY(u),
+      const height = at(len).y - viewY(u),
         width = Math.hypot(x - len * dx, z - len * dz),
         low = u.car >= 0 ? -0.86 : u.y - viewY(u)
       if (height < 0.28 && height > low && width < (height > -0.19 ? 0.265 : 0.43)) {
@@ -515,17 +525,15 @@ export class Game {
       }
     }
     // The frame soaks up whatever a rider is spared, so a cart under fire always wears down.
-    const power = b ? [14, 44, 20][p.weapon] : k.damage,
+    const power = (b ? [14, 44, 20][p.weapon] : k.damage) * strength(k, hit),
       blast = p.mod === EXPLOSIVE && hit < k.range ? power * impact.blast : 0,
       guard = target?.car >= 0 ? 0.56 : 1,
-      struck = target ? this.cars[target.car] : panel.car
+      struck = target ? this.cars[target.car] : car
     const dented = !!struck && this.dent(struck, (power + blast) * (target ? 1 - guard : 1), p)
     const shot = {
       type: 'shot',
       id: p.id,
-      x: p.x + dx * hit,
-      y: y + dy * hit,
-      z: p.z + dz * hit,
+      ...at(hit),
       wall: !target && hit < k.range,
       car: dented ? struck.id : undefined,
       mod: p.mod,
@@ -538,11 +546,21 @@ export class Game {
     }
     if (blast) {
       // Set it off just short of the surface, so the wall it hit shields whoever is behind it.
-      const near = Math.max(0, hit - 0.1)
-      burst(this, p, { x: p.x + dx * near, y: y + dy * near, z: p.z + dz * near }, blast, target)
+      burst(this, p, at(Math.max(0, hit - 0.1)), blast, target)
     }
-    if (!b)
-      p.velocity += k.kick * (p.mod === 2 ? 0.56 : 1) * (p.crouch ? 0.8 : 1) * (p.input.aim ? 0.8 : 1) * 32
+    if (!b) recoil(p, p.input.aim)
+  }
+  // Follow a round down its falling path to the first wall, shield bubble or enemy cart in the way.
+  fly(p, k, at) {
+    for (let far = 0; far < k.range; far += LEG) {
+      const step = Math.min(LEG, k.range - far),
+        a = at(far),
+        b = at(far + step)
+      const ray = [a.x, a.y, a.z, b.x - a.x, b.y - a.y, b.z - a.z]
+      const { t, car } = this.panels(p, ...ray, shieldHit(this.items, ...ray, this.trace(...ray, 1)))
+      if (t < 1) return { hit: far + step * t, car }
+    }
+    return { hit: k.range, car: null }
   }
   // Carts carrying the shooter's own team never stop their shots.
   panels(p, ...ray) {
@@ -594,7 +612,7 @@ export class Game {
         u = clamp(((s.x - a.x) * x + (s.z - a.z) * z) / (x * x + z * z || 1), 0, 1)
       if (
         Math.abs((a.y || 0) + ((b.y || 0) - (a.y || 0)) * u - s.y) < 3 &&
-        Math.hypot(s.x - a.x - x * u, s.z - a.z - z * u) < 6.6
+        Math.hypot(s.x - a.x - x * u, s.z - a.z - z * u) < area[0]
       )
         return true
     }
@@ -638,9 +656,12 @@ export class Game {
     const stock = p.ammo[p.weapon] + p.reserve[p.weapon]
     return p.target && !p.target.dead && p.flash < 0.4 && stock ? p.target : null
   }
+  // Aim at a rival's chest, and over it by however far the round will sink on the way.
   face(p, enemy) {
+    const k = kits[p.weapon],
+      far = distance(p, enemy)
     p.yaw = Math.atan2(enemy.x - p.x, p.z - enemy.z)
-    p.pitch = Math.atan2(viewY(enemy) - viewY(p) - 0.2, distance(p, enemy))
+    p.pitch = Math.atan2(viewY(enemy) - viewY(p) - 0.2 + sag(k, far), far) - rise(k)
   }
   // Teammates ride along with their commander, cover the cart, and get out when the trip is over.
   passenger(p) {
@@ -915,8 +936,7 @@ export class Game {
           p.reserve[i] -= n
         }
       }
-      p.velocity += (-250 * p.kick - 23 * p.velocity) * dt
-      p.kick += p.velocity * dt
+      recover(p, dt)
       knockback(p, this.walls)
       if (p.car >= 0) {
         if (p.bot || p.ai) this.passenger(p)
@@ -1003,6 +1023,11 @@ export class Game {
         flash: me.flash,
         slow: me.slow,
         kick: me.kick,
+        veer: me.veer,
+        climb: me.climb,
+        drift: me.drift,
+        spray: me.spray,
+        rest: me.rest,
         vy: me.vy,
         vx: me.vx,
         vz: me.vz,

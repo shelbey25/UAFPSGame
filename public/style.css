@@ -976,6 +976,12 @@ kbd {
   width: 26px;
   height: 2px;
 }
+/* The lines sit on the edge of the cone a round can leave in, so they move apart as the aim opens up. */
+#aim:before,
+#aim:after {
+  background: linear-gradient(90deg, white 8px, transparent 8px calc(100% - 8px), white calc(100% - 8px));
+  width: calc(var(--gap, 9px) * 2 + 16px);
+}
 #hit {
   opacity: 0;
   transform: translate(-50%, -50%) rotate(45deg);
@@ -986,7 +992,31 @@ kbd {
 }
 #aim.ads:before,
 #aim.ads:after {
+  opacity: var(--open, 0);
+}
+#aim.toss:before,
+#aim.toss:after {
   display: none;
+}
+#scope i {
+  position: absolute;
+  left: 50%;
+  width: 2.6vh;
+  height: 1px;
+  transform: translateX(-50%);
+  background: #0a0d13;
+}
+#scope b {
+  position: absolute;
+  left: 100%;
+  padding: 0 0.6vh;
+  font: 700 max(9px, 1.25vh) / 0 Inter;
+  color: #0a0d13;
+  text-shadow: 0 0 3px #fffa;
+}
+#scope i:nth-child(even) b {
+  left: auto;
+  right: 100%;
 }
 #aim.ads {
   background: #ff2532;
@@ -1666,6 +1696,18 @@ kbd {
 }
 .slot.cooling i {
   height: 4px;
+}
+.slot.held {
+  height: 113%;
+  border-color: #fff9;
+}
+.slot.held:before {
+  opacity: 0.5;
+}
+.slot.held kbd {
+  background: white;
+  color: #111b27;
+  text-shadow: none;
 }
 .slot.stowed {
   filter: grayscale(0.8) brightness(0.55);

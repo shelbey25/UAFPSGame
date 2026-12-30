@@ -27,9 +27,9 @@ export const roles = [
   'Pistol · Closes distance and moves faster',
 ]
 export const attachments = [
-  'Tighter moving shots',
+  'Tighter aim from the hip',
   'Tracks through smoke',
-  'Steadier follow-up shots',
+  'Less recoil and spread',
   'Hits knock rivals back',
   'Hits mark rivals for 5s',
   'Mini blasts · Extra damage',
@@ -111,6 +111,8 @@ export function roster(k) {
 // A team can return at any terminal it owns, unless an opponent there is holding the capture key.
 export const canDeploy = (zone, team) => zone.owner === team && !zone.siege
 export const fields = { 4: 5.6, 5: 18, 6: 6, 7: 6, 11: 6.5, 14: 14 }
+// How far each throwable carries around the place it lands or goes off. For a mine, that is what trips it.
+export const area = { ...fields, 0: 6.6, 1: 19, 2: 10, 3: 3.4, 8: 13, 9: 8 }
 export function barrierBox(s) {
   const w = s.axis ? 0.22 : 2.15,
     d = s.axis ? 2.15 : 0.22

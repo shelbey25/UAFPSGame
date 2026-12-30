@@ -56,9 +56,9 @@ Pick one attachment. It works with all three weapons.
 
 | Attachment | Effect                                                                                                                                                                                                           |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Laser      | Improves accuracy while moving                                                                                                                                                                                   |
+| Laser      | Tightens the aim from the hip, most of all on the move                                                                                                                                                           |
 | Thermal    | Shows opponents through smoke while you aim                                                                                                                                                                      |
-| Stabilizer | Steadies follow-up shots                                                                                                                                                                                         |
+| Stabilizer | Reduces recoil and slows how fast the aim opens up as you fire                                                                                                                                                   |
 | Knockback  | Each hit shoves the opponent away: about 0.8 m with the rifle, 1.1 m with the pistol and 2.6 m with the sniper                                                                                                   |
 | Marker     | Each hit marks the opponent for your team for five seconds, as a scan does                                                                                                                                       |
 | Explosive  | Rounds burst where they land. A body hit deals 32 instead of 28 with the rifle, 41 instead of 36 with the pistol and 98 instead of 87 with the sniper. Opponents within 2.2 m take a few points of splash damage |
@@ -70,6 +70,16 @@ A bubble blocks shots in both directions. A barrier blocks movement and shots. P
 A **pulse scan** covers an 18 m radius for eight seconds. An **alarm** triggers within 5 m on its floor and then scans a 14 m radius for twelve seconds. During either scan, a red diamond tracks opponents in your view through walls and floors. Any part of a marked opponent's body that is behind something shows as a **solid red shape with a bright outline**, while parts in plain view look normal. Smoke counts as cover. Red dots also appear on the tactical map and minimap. Only the team that marked them sees any of this. Tracking continues for **three seconds** after an opponent leaves the last active scan or the field expires. Re-entry refreshes the timer.
 
 On **Teammates**, select Atlas, Echo, Nova or Scout. Pick a character, skin tone, weapon and attachment for each. Rifle users favor medium range. Snipers engage at longer distances and pistol users move faster and close the gap. Teammates can use all six attachments. Teammate equipment stays locked through the match, including reconnects.
+
+## Aim and fire
+
+The crosshair shows where a round can land. It opens up while you hold the trigger, move or jump, and closes about half a second after you stop. Aim down the sights, crouch or fire in short bursts to keep it tight. The first aimed shot goes where you point it. Each shot also kicks your view up and a little to the side, and the view settles by itself.
+
+Rounds drop a little on long shots. The rifle hits where you aim out to about 50 m, then lands 25 cm low at 80 m. The sniper lands 13 cm low at 100 m, 63 cm at 150 m and 1.4 m at 200 m, and the marks under the middle of the scope show where to aim at each of those distances. Rifle damage fades from full at 40 m to 70% at 90 m, and pistol damage from full at 20 m to 60% at 55 m. The sniper hits equally hard at any range.
+
+## Throw a gadget
+
+Hold **Q** or **F** to line up a throw. A line shows the path the gadget will take, bounces included, and a ring shows the area it will cover. Release the key or left-click to throw. Right-click or pick a weapon to put it away. A quick tap throws right away. The ring stays up until the gadget lands or goes off. Only you see it.
 
 ## Command the team
 
@@ -104,7 +114,7 @@ Press **L** at a friendly terminal to change your own equipment and select **App
 | Shift, C or Ctrl, Space       | Sprint, crouch, jump                                                        |
 | 1 / 2 / 3                     | AR-28 rifle / SR-7 sniper / P-12 pistol                                     |
 | R                             | Reload. Reloading with rounds left is faster and retains a chambered round. |
-| Q / F                         | Use equipped throwables                                                     |
+| Q / F                         | Hold to line up a throw, release to throw it. Right-click cancels.          |
 | Z                             | Deploy equipped trap                                                        |
 | A–E while down                | Choose a friendly terminal to respawn                                       |
 | Hold E                        | Capture at a terminal for 8 seconds                                         |
@@ -142,6 +152,7 @@ The current map supersedes the compressed layout from the original KMZ and text 
 - `npm test` runs the simulation tests. With the server running, `npm run test:live` opens three loopback clients to test room membership, order privacy, movement synchronization, disconnects, and practice isolation.
 - `server.js` serves the game and runs a 30 Hz authoritative simulation. Clients send input and receive snapshots at 15 Hz during play.
 - `game.js` and `equipment.js` run the match and equipment logic. `navigation.js` handles squad and vehicle routing.
+- `public/ballistics.js` sets how recoil, aim, falling rounds and thrown gadgets behave. The server and the client share it, so the crosshair and the throwing line match what happens. `public/arc.js` draws the line and the ring.
 - `public/arena.js` and `public/world.js` provide shared collision geometry and movement. `public/landscape.js` builds the environment in both modes. The walking tour alone imports `crowd.js`. The simulation uses the precomputed static scenery in `props.json`.
 - `public/lofts.js` fits rooms to mapped shells and supplies the same oriented boxes to navigation, collision, the tactical map and `loft-art.js`. `public/cart.js` and `public/fleet.js` model and animate the Joyrides.
 - `public/materials.js` layers large-scale weathering over tiled PBR textures. A low directional light lines up with the HDR sky. A cached 4096 × 2048 shadow map handles fixed objects and a separate 2048 × 2048 map follows nearby moving objects.

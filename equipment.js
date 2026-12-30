@@ -1,32 +1,34 @@
 import { free, distance, overlaps, move, rayWall, cartFits, clamp } from './public/world.js'
-import { gadget, barrierBox, fields, impact, KNOCKBACK, MARKER } from './public/rules.js'
+import { gadget, barrierBox, fields, area, impact, KNOCKBACK, MARKER } from './public/rules.js'
+import { launch, glide } from './public/ballistics.js'
 const dt = 1 / 30
 // All slots and cooldowns are authoritative. A swap can't transfer a used device into a fresh slot.
 export function deploy(g, p, id) {
   const slot = p.gear.indexOf(id)
-  if (
-    p.bot ||
-    p.id >= 2 ||
-    p.car >= 0 ||
-    slot < 0 ||
-    p.jam > 0 ||
-    p.cool[slot] > 0 ||
-    p.timers[id] > 0 ||
-    p.cd > 0
-  )
+  if (p.bot || p.id >= 2 || p.car >= 0 || slot < 0 || p.jam > 0 || p.cool[slot] > 0 || p.timers[id] > 0)
     return
-  const thrown = slot < 2,
-    dx = Math.sin(p.yaw),
-    dz = -Math.cos(p.yaw)
-  const r = thrown ? 0.56 : 2.2,
-    y = thrown ? p.y + (p.crouch ? 1.06 : 1.62) : p.y + 0.1
-  const x = p.x + dx * r,
+  const s = slot < 2 ? launch(p, id, g.walls) : place(g, p, id)
+  if (!s) return
+  if (slot === 2) g.items = g.items.filter((s) => s.kind < 10 || s.owner !== p.team)
+  p.cool[slot] = p.timers[id] = gadget[id].cd
+  p.cd = Math.max(p.cd, 0.35)
+  p.shield = 0
+  g.items.push({ id: ++g.uid, owner: p.team, active: id === 12, ...s })
+  g.walls = g.items.filter((s) => s.kind === 12).map(barrierBox)
+}
+// Set a trap down just ahead of the commander, or return null if it doesn't fit there.
+function place(g, p, id) {
+  const dx = Math.sin(p.yaw),
+    dz = -Math.cos(p.yaw),
+    r = 2.2,
+    x = p.x + dx * r,
+    y = p.y + 0.1,
     z = p.z + dz * r
-  if (!free(x, z, 0.14, y, g.walls) || g.trace(p.x, y, p.z, dx, 0, dz, r) < r) return
+  if (!free(x, z, 0.14, y, g.walls) || g.trace(p.x, y, p.z, dx, 0, dz, r) < r) return null
   // Traps need a level surface on the current floor. Never place one
   // through a slab or leave a barrier floating across an open stairwell.
   const supported = (a, b) => Math.abs(rayWall(a, y, b, 0, -1, 0, 0.2) - 0.1) < 0.001
-  if (!thrown && (!p.ground || !supported(x, z))) return
+  if (!p.ground || !supported(x, z)) return null
   const axis = Math.abs(dx) > Math.abs(dz)
   if (id === 12) {
     const box = barrierBox({ x, y, z, axis })
@@ -40,34 +42,15 @@ export function deploy(g, p, id) {
       ) ||
       (box.base < 2.2 && g.cars.some((c) => !cartFits(c.x, c.z, c.yaw, [box])))
     )
-      return
+      return null
     for (let i = -2.1; i <= 2.1; i += 0.35) {
       const a = x + (axis ? 0 : i),
         b = z + (axis ? i : 0)
       if (!supported(a, b) || !free(a, b, 0.23, y, g.walls) || g.trace(a, y, b, 0, 1, 0, 2.4, 0.23) < 2.4)
-        return
+        return null
     }
   }
-  if (!thrown) g.items = g.items.filter((s) => s.kind < 10 || s.owner !== p.team)
-  p.cool[slot] = p.timers[id] = gadget[id].cd
-  p.cd = 0.35
-  p.shield = 0
-  const v = thrown ? 21 * Math.cos(p.pitch) : 0
-  g.items.push({
-    id: ++g.uid,
-    owner: p.team,
-    x,
-    y,
-    z,
-    axis,
-    kind: id,
-    active: id === 12,
-    vx: dx * v,
-    vz: dz * v,
-    vy: thrown ? 21 * Math.sin(p.pitch) + 3.7 : 0,
-    time: thrown ? 1.38 : id === 12 ? 28 : 60,
-  })
-  g.walls = g.items.filter((s) => s.kind === 12).map(barrierBox)
+  return { kind: id, x, y, z, axis, time: id === 12 ? 28 : 60 }
 }
 function event(g, s, type = 'trap') {
   g.fx.push({ type, kind: s.kind, x: s.x, y: s.y, z: s.z })
@@ -85,11 +68,11 @@ function detonate(g, s) {
   for (const p of g.units) {
     if (p.dead || !visible(g, s, p)) continue
     const d = Math.hypot(p.x - s.x, p.z - s.z, p.y + 0.8 - s.y)
-    if (k === 1 && d < 19) {
+    if (k === 1 && d < area[1]) {
       const facing = ((s.x - p.x) * Math.sin(p.yaw) - (s.z - p.z) * Math.cos(p.yaw)) / (d || 1)
       p.flash = Math.max(p.flash, (1 - d / 22) * (facing > 0 ? 3.4 : 1.25))
     }
-    if (k === 2 && d < 10 && p.car < 0) {
+    if (k === 2 && d < area[2] && p.car < 0) {
       const force = 31 * (1 - d / 10)
       p.pushX = ((p.x - s.x) * force) / (d || 1)
       p.pushZ = ((p.z - s.z) * force) / (d || 1)
@@ -97,21 +80,21 @@ function detonate(g, s) {
       p.ground = false
     }
     if (p.team === s.owner) continue
-    if (k === 8 && d < 13) p.jam = 7
-    if ((k === 3 || k === 9) && d < 8)
+    if (k === 8 && d < area[8]) p.jam = 7
+    if ((k === 3 || k === 9) && d < area[9])
       g.damage(p, Math.ceil((k === 3 ? 72 : 92) * (1 - d / 9)), source, gadget[k].name)
   }
   if (k === 3 || k === 9)
     for (const c of g.cars) {
       const d = Math.hypot(c.x - s.x, s.y - 0.6, c.z - s.z)
-      if (d < 8 && visible(g, s, { x: c.x, y: 0, z: c.z }))
+      if (d < area[9] && visible(g, s, { x: c.x, y: 0, z: c.z }))
         g.dent(c, (k === 3 ? 230 : 270) * (1 - d / 9), source)
     }
   if (k === 8)
     for (const other of g.items)
       if (
         other.owner !== s.owner &&
-        distance(other, s) < 13 &&
+        distance(other, s) < area[8] &&
         (other.kind >= 10 || other.active) &&
         other.kind !== 0 &&
         other.kind !== 11
@@ -128,36 +111,12 @@ function land(g, s) {
 export function updateItems(g) {
   for (const s of g.items) {
     if (s.time <= 0) continue
-    s.time -= dt
     const k = s.kind
     if (k < 10 && !s.active) {
-      s.vy -= 19 * dt
-      // Sweep the whole arc to prevent tunneling through thin walls or ceilings.
-      const d = g.trace(s.x, s.y, s.z, s.vx, s.vy, s.vz, dt, 0.04)
-      const travel = Math.max(0, d - 0.0002)
-      s.x += s.vx * travel
-      s.z += s.vz * travel
-      s.y += s.vy * travel
-      const floor = s.y <= 0.12 || (s.vy < 0 && !free(s.x, s.z, 0.06, s.y - 0.09, g.walls))
-      if (floor) {
-        s.y = Math.max(0.12, s.y)
-        s.vy = Math.abs(s.vy) * 0.3
-        s.vx *= 0.62
-        s.vz *= 0.62
-      } else if (d < dt) {
-        s.vx *= -0.33
-        s.vz *= -0.33
-        s.vy = Math.min(0, s.vy)
-      }
-      if ((floor || s.time <= 0) && [0, 3, 4, 5, 6, 7].includes(k)) {
-        if (floor) land(g, s)
-        else if (s.time <= 0) {
-          s.vx = s.vz = 0
-          s.time = 0.35
-        }
-      } else if (s.time <= 0) land(g, s)
+      if (glide(s, g.walls)) land(g, s)
       continue
     }
+    s.time -= dt
     if (k === 0 || k === 4 || k === 5 || k === 12 || (k === 14 && s.active)) continue
     for (const p of g.units) {
       if (p.dead || s.time <= 0) continue
@@ -165,7 +124,7 @@ export function updateItems(g) {
       if (d > (fields[k] || 4) || (k !== 14 && !visible(g, s, p))) continue
       if (k === 6 && p.team === s.owner && g.ticks % 6 === 0) p.hp = Math.min(p.bot ? 85 : 100, p.hp + 4)
       if (p.team === s.owner || p.shield > 0) continue
-      if (k === 3 && s.time < 31.55 && d < 3.4) {
+      if (k === 3 && s.time < 31.55 && d < area[3]) {
         detonate(g, s)
         break
       }

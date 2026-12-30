@@ -23,6 +23,10 @@ export const LIMIT = 600,
   RADIUS = 10
 export const teams = ['Frat Guys', 'Sorority Girls'],
   houses = ['Frat', 'Sorority'] // Short forms, as in "Frat Atlas".
+// Angles are in radians. A shot leaves inside a cone: `hip` or `sight` wide at rest, `sway` wider for each m/s of
+// movement and `spray` wider for each round, up to `widest`. The spray narrows by `calm` a second. Rounds sink as
+// if they flew at `speed` with the sights set for `zero` metres. Damage starts to fade at the first distance in
+// `fade` and is down to the share given last by the second. `zoom` is the field of view through the sights.
 export const kits = [
   {
     name: 'AR-28',
@@ -31,9 +35,18 @@ export const kits = [
     damage: 28,
     delay: 0.102,
     reload: 1.75,
-    kick: 0.016,
-    spread: 0.023,
+    kick: 0.0075,
+    hip: 0.014,
+    sight: 0.0018,
+    sway: 0.0022,
+    spray: 0.0055,
+    widest: 0.042,
+    calm: 0.13,
     range: 105,
+    speed: 220,
+    zero: 40,
+    fade: [40, 90, 0.7],
+    zoom: 51,
   },
   {
     name: 'SR-7',
@@ -42,9 +55,18 @@ export const kits = [
     damage: 87,
     delay: 1.13,
     reload: 2.7,
-    kick: 0.065,
-    spread: 0.069,
+    kick: 0.03,
+    hip: 0.036,
+    sight: 0.0003,
+    sway: 0.004,
+    spray: 0.014,
+    widest: 0.02,
+    calm: 0.05,
     range: 240,
+    speed: 280,
+    zero: 75,
+    fade: [0, 240, 1],
+    zoom: 19,
   },
   {
     name: 'P-12',
@@ -53,9 +75,18 @@ export const kits = [
     damage: 36,
     delay: 0.215,
     reload: 1.35,
-    kick: 0.024,
-    spread: 0.028,
+    kick: 0.014,
+    hip: 0.015,
+    sight: 0.0022,
+    sway: 0.0018,
+    spray: 0.011,
+    widest: 0.042,
+    calm: 0.1,
     range: 72,
+    speed: 150,
+    zero: 25,
+    fade: [20, 55, 0.6],
+    zoom: 58,
   },
 ]
 export const mods = ['Laser', 'Thermal', 'Stabilizer', 'Knockback', 'Marker', 'Explosive']

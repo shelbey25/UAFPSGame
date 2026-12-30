@@ -48,7 +48,7 @@ function buildBar(me, info) {
     `<small><i></i>${cast[me.team * 2 + me.style].name}</small><div><b>+</b><strong></strong><em> / 100</em></div><aside></aside>`
   get('ammo').innerHTML = `<small></small><div><strong></strong><em></em></div><aside></aside>`
 }
-export function hudBar(me, info) {
+export function hudBar(me, info, toss) {
   const key = [me.team, me.style, ...info.gear].join('/')
   if (key !== signature) {
     buildBar(me, info)
@@ -91,6 +91,7 @@ export function hudBar(me, info) {
       const left = Math.max(info.cool[i - 3], info.jam)
       slot.classList.toggle('cooling', left > 0)
       slot.classList.toggle('stowed', me.car >= 0) // Gadgets need both feet on the ground.
+      slot.classList.toggle('held', i - 3 === toss && !left)
       text(slot.querySelector('b'), left > 0 ? Math.ceil(left) + 's' : '')
       meter(slot, 1 - left / gadget[info.gear[i - 3]].cd)
     }

@@ -1,9 +1,10 @@
 import { hudBar, cartPanel, deployScreen } from './hud.js'
 import { locker, castScreen, squadScreen } from './locker.js'
-import { callsigns, cast, SQUAD, loadout, looks, roster, canDeploy, HOLD, joyride } from './rules.js'
+import { callsigns, cast, SQUAD, loadout, looks, roster, canDeploy, gadget, HOLD, joyride } from './rules.js'
 import { icon } from './icons.js'
 import { mapDraw, orderText } from './map.js'
 import { sound, volume, motor } from './audio.js'
+import { sag, rise, MUZZLE } from './ballistics.js'
 import {
   kits,
   teams,
@@ -76,6 +77,8 @@ let state,
 let fallback = false,
   active = false,
   firing = false,
+  toss = -1, // Slot of the throwable being lined up.
+  gap = 9, // Pixels between the middle of the crosshair and its lines.
   yaw = 0,
   pitch = 0,
   wasLocked = false,
@@ -92,7 +95,14 @@ const inMatch = () => active && state?.winner === null && !dialog && $('tactical
 const playing = () => inMatch() && !state.units[team].dead
 // After a cart takes you out, watch the explosion for a moment before choosing a terminal.
 const watching = () => inMatch() && !!state.units[team].dead && performance.now() < replay
-const aiming = () => playing() && state.units[team].seat !== 0 && (keys.has('KeyV') || keys.has('Mouse2'))
+// The gadget in hand, ready to throw along the arc on screen, or -1.
+function inHand() {
+  if (toss < 0 || !playing() || state.time < 0 || state.units[team].car >= 0) return -1
+  const { gear, cool, jam } = state.me
+  return jam || cool[toss] ? -1 : gear[toss]
+}
+const aiming = () =>
+  playing() && state.units[team].seat !== 0 && inHand() < 0 && (keys.has('KeyV') || keys.has('Mouse2'))
 const send = (m) => {
   if (ws?.readyState === 1) ws.send(JSON.stringify(m))
 }
@@ -198,7 +208,7 @@ const ctrlRows = [
   ['Ctrl / C', 'Crouch'],
   ['1 2 3', 'Rifle / sniper / pistol'],
   ['R', 'Reload'],
-  ['Q / F', 'Equipped throwables'],
+  ['Q / F', 'Hold to line up a throw · Release to throw'],
   ['Z', 'Deploy equipped trap'],
   ['A – E', 'Choose a friendly terminal after death'],
   ['Hold E · 8s', 'Capture at a terminal'],
@@ -340,6 +350,7 @@ function clearInput() {
   motor(null)
   keys.clear()
   firing = drag = false
+  toss = -1
   hide('scoresheet')
   if (active) sendInput()
 }
@@ -630,7 +641,7 @@ function input() {
     s: +held('KeyD') - held('KeyA'),
     aim: aiming(),
     use: !!held('KeyE'),
-    fire: firing && on,
+    fire: firing && on && inHand() < 0,
     run: held('ShiftLeft') || held('ShiftRight'),
     jump: held('Space'),
     crouch: held('KeyC') || held('ControlLeft'),
@@ -639,7 +650,15 @@ function input() {
 function showAim(ads) {
   hide('scope', !ads || state.units[team].weapon !== 1 || !!state.me.reload)
   $('aim').classList.toggle('ads', ads)
+  $('aim').classList.toggle('toss', inHand() >= 0)
 }
+// Marks under the middle of the scope show where rounds land at longer range.
+const scope = kits[1],
+  marks = [100, 150, 200].map((d) => {
+    const below = (MUZZLE + sag(scope, d)) / d - rise(scope)
+    return `<i style="top:${50 + (50 * below) / Math.tan((scope.zoom * Math.PI) / 360)}%"><b>${d}</b></i>`
+  })
+html('scope', marks.join(''))
 function sendInput() {
   if (!active) return
   const i = input()
@@ -648,6 +667,11 @@ function sendInput() {
   send(i)
 }
 setInterval(sendInput, 1000 / 30)
+function letGo() {
+  const id = inHand()
+  if (id >= 0) send({ type: 'item', id, yaw, pitch })
+  toss = -1
+}
 function chooseSpawn(id) {
   const zone = state?.zones.find((z) => z.id === id)
   if (!active || !state?.units[team].dead || dialog || !$('tactical').hidden || zone?.owner !== team) return
@@ -691,8 +715,10 @@ window.onkeydown = (e) => {
     hide('scoresheet', false)
   }
   keys.add(k)
-  const item = ['KeyQ', 'KeyF', 'KeyZ'].indexOf(k)
-  if (item !== -1) send({ type: 'item', id: state.me.gear[item] })
+  if (k === 'KeyQ' || k === 'KeyF') toss = Number(k === 'KeyF')
+  // Reaching for a weapon or its sights puts the throwable away.
+  if (/^(Digit[123]|KeyV)$/.test(k)) toss = -1
+  if (k === 'KeyZ') send({ type: 'item', id: state.me.gear[2] })
   if (k === 'KeyL') {
     refit()
     return
@@ -711,6 +737,7 @@ window.onkeydown = (e) => {
 }
 window.onkeyup = (e) => {
   keys.delete(e.code)
+  if (toss >= 0 && e.code === ['KeyQ', 'KeyF'][toss]) letGo()
   if (e.code === 'Tab') hide('scoresheet')
   sendInput()
 }
@@ -725,8 +752,14 @@ $('view').onmousedown = (e) => {
     lock()
     if (e.button === 0 && !fallback) return
   }
-  if (e.button === 0) firing = true
-  if (e.button === 2) keys.add('Mouse2')
+  const throwing = inHand() >= 0
+  if (e.button === 0 && throwing) letGo()
+  else if (e.button === 0) firing = true
+  if (e.button === 2) {
+    toss = -1
+    // The click that puts a throwable away doesn't also raise the sights.
+    if (!throwing) keys.add('Mouse2')
+  }
   sendInput()
 }
 document.onmouseup = (e) => {
@@ -1068,7 +1101,7 @@ function update(m) {
       LIMIT +
       ' PTS</small>',
   )
-  hudBar(me, info)
+  hudBar(me, info, toss)
   cartPanel(m, team)
   let status = ''
   if (cap && !car) {
@@ -1119,6 +1152,13 @@ function update(m) {
                   : 'Empty · Find ammo or a friendly terminal'
                 : '',
           info.rooted ? 'Snared' : info.slow ? 'Slowed' : info.jam ? 'Equipment disabled' : '',
+          toss < 0 || car || info.jam
+            ? ''
+            : info.cool[toss]
+              ? gadget[info.gear[toss]].name + ' ready in ' + Math.ceil(info.cool[toss]) + 's'
+              : renderer?.arc.blocked
+                ? 'Too close to throw'
+                : 'Release [' + 'QF'[toss] + '] to throw · Right-click to cancel',
           !document.pointerLockElement && !driving && !ads
             ? fallback
               ? 'Drag to aim · Click to fire'
@@ -1211,10 +1251,18 @@ function frame(now) {
   lastFrame = now
   const live = playing()
   if (!renderer || !(live || watching())) return
-  const i = input()
-  renderer.draw(state, team, i, settings, dt, (now - lastState) * 0.001)
+  const i = input(),
+    me = state.units[team]
+  i.toss = inHand()
+  // A snapshot can arrive just after the frame's own timestamp.
+  renderer.draw(state, team, i, settings, dt, Math.max(0, now - lastState) * 0.001)
+  // The crosshair opens to the edge of the cone the next round leaves in, with a small jump for every shot.
+  const wide = renderer.spread(me, state.me, i.aim) + renderer.kick * 3
+  gap += (wide - gap) * (1 - Math.exp(-dt * (wide > gap ? 40 : 15)))
+  $('aim').style.setProperty('--gap', gap.toFixed(1) + 'px')
+  $('aim').style.setProperty('--open', clamp((gap - 5) / 8, 0, 1).toFixed(2))
   // A passenger's view swings with the cart, but holds steady on target while aiming or firing.
-  if (state.units[team].seat > 0 && !i.aim && !firing) yaw = (yaw + renderer.swing) % (Math.PI * 2)
+  if (me.seat > 0 && !i.aim && !firing) yaw = (yaw + renderer.swing) % (Math.PI * 2)
   mapDraw($('radar'), state, team, yaw, true)
   html('notice', now < noticeUntil ? notice : '')
   if (live) labels(i.aim)

@@ -11,6 +11,7 @@ import {
   MARKER,
   EXPLOSIVE,
 } from '../public/rules.js'
+import { steady } from '../public/ballistics.js'
 import { at, local } from '../public/district.js'
 import {
   buildings,
@@ -792,7 +793,7 @@ test('gunfire wears a cart down until it burns, explodes, and is replaced at its
   Object.assign(q, { x: c.x + 12, z: c.z, yaw: -Math.PI / 2, pitch: -0.09 })
   const shots = []
   while (c.hp > joyride.burn && shots.length < 60) {
-    Object.assign(q, { cd: 0, kick: 0, velocity: 0, ammo: [30, 5, 14] })
+    Object.assign(q, steady(), { cd: 0, ammo: [30, 5, 14] })
     p.hp = 100
     g.shoot(q)
     shots.push(c.hp)

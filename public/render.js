@@ -1,6 +1,8 @@
 import { BodyCam } from './bodycam.js'
 import { chimeClock } from './audio.js'
 import { Devices } from './devices.js'
+import { Arc } from './arc.js'
+import { steady, recover, cone } from './ballistics.js'
 import { SQUAD, barrierBox, joyride, KNOCKBACK, MARKER, EXPLOSIVE } from './rules.js'
 import * as T from './three.module.js'
 import { buildCampus, Batch } from './campus.js'
@@ -10,7 +12,17 @@ import { Particles } from './particles.js'
 import { Fleet } from './fleet.js'
 import { firearm, palette } from './models.js'
 import { Person, arms, rehearsal, stance } from './characters.js'
-import { landmarks, groundAt, distance, rayWall, clamp, stepFoot, carHit, separateCars } from './world.js'
+import {
+  kits,
+  landmarks,
+  groundAt,
+  distance,
+  rayWall,
+  clamp,
+  stepFoot,
+  carHit,
+  separateCars,
+} from './world.js'
 
 const vec = (...a) => new T.Vector3(...a)
 const mix = T.MathUtils.lerp
@@ -78,6 +90,7 @@ export class Renderer {
     })
     this.fleet = new Fleet(scene, this.particles, disc)
     this.devices = new Devices(scene)
+    this.arc = new Arc(scene)
     this.ready = Promise.all(assetTasks).then(() => {
       this.vm.environment = scene.environment
       this.vm.environmentIntensity = 0.94
@@ -88,18 +101,20 @@ export class Renderer {
         marks = [{ root: cast.people[2].root, floor: 0, strength: 1 }]
       this.sleeves({ team: 0, style: 0, tone: 0 })
       for (const g of this.guns) g.root.visible = true
+      this.arc.rehearse()
       this.fleet.rehearse(() =>
         this.optics.render(scene, this.camera, this.vm, this.vcam, {}, 0, 0, false, false, marks),
       )
       for (const g of this.guns) g.root.visible = false
+      this.arc.reset()
       cast.clear()
     })
     this.shells = []
     this.rays = []
     this.swing = 0
     this.t = 0
-    this.ads = 0
-    this.kick = 0
+    this.ads = this.kick = this.stow = 0
+    this.jolt = steady()
     const casing = new Batch()
     casing.profile(
       0,
@@ -164,7 +179,8 @@ export class Renderer {
   reset(fresh = true) {
     this.pos = this.witness = null
     this.body.reset()
-    this.ads = this.kick = 0
+    this.ads = this.kick = this.stow = 0
+    this.jolt = steady()
     this.flash.intensity = 0
     this.optics.reset()
     // Wrecks keep burning through a redeployment.
@@ -173,6 +189,7 @@ export class Renderer {
       this.fleet.reset()
     }
     this.devices.reset()
+    this.arc.reset()
     for (const p of [...this.rays, ...this.shells]) {
       p.life = 0
       p.visible = false
@@ -223,6 +240,12 @@ export class Renderer {
     else if (['emp', 'wave', 'field'].includes(f.type)) this.devices.pulse(f)
     else if (f.type === 'damage') this.particles.emit(vec(f.x, f.y + 1.17, f.z), 'hit', this.t)
   }
+  // Pixels from the middle of the screen to the edge of the cone the next round leaves in.
+  spread(me, info, aim) {
+    const wide = cone({ ...info, ...me, spray: this.jolt.spray }, aim),
+      lens = 1 - this.optics.uniforms.barrel.value / 2
+    return (Math.tan(wide) * innerHeight) / (2 * Math.tan((this.camera.fov * Math.PI) / 360) * lens)
+  }
   spectate(f) {
     this.witness = { x: f.x, z: f.z, yaw: 0.6 - this.fleet.carts[f.car].yaw }
   }
@@ -242,7 +265,7 @@ export class Renderer {
     if (p.z > 1 || p.z < 0 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1) return null
     return [((p.x + 1) * innerWidth) / 2, ((1 - p.y) * innerHeight) / 2]
   }
-  effects(s, dt, thermal, reduce) {
+  effects(s, dt, thermal, reduce, walls, age) {
     this.particles.update(s, this.t, thermal, reduce, dt)
     for (const p of this.rays)
       if (p.visible) {
@@ -264,7 +287,7 @@ export class Renderer {
         p.rotation.z += dt * 16
         p.rotation.y += dt * 12
       }
-    this.devices.update(s, this.t)
+    this.devices.update(s, this.t, walls, age)
   }
   // Watch the blast that took you out from outside, circling slowly on the side with the most room.
   watch(c) {
@@ -350,8 +373,14 @@ export class Renderer {
       flag.geometry.computeVertexNormals()
       flag.material.color.copy(m.color)
     }
-    let yaw = input.yaw,
-      pitch = input.pitch + info.kick
+    // The server settles the recoil. Carry it on between snapshots, so the view moves with every frame.
+    const jolt = { ...steady(), ...info, weapon: me.weapon },
+      follow = 1 - Math.exp(-dt * 45)
+    recover(jolt, Math.min(age, 0.1))
+    for (const k of ['kick', 'veer', 'spray']) this.jolt[k] = mix(this.jolt[k], jolt[k], follow)
+    let yaw = input.yaw + this.jolt.veer,
+      pitch = input.pitch + this.jolt.kick,
+      from = null
     const walk = riding
         ? Math.min(0.22, me.speed / 90)
         : info.ground === false
@@ -394,6 +423,7 @@ export class Renderer {
         s.cars.filter((car) => !car.wreck),
         walls,
       )
+      if (!me.dead) from = { ...pos, yaw: input.yaw, pitch: input.pitch }
       const eye = vec(pos.x, pos.y + (me.dead ? 0.54 : me.crouch ? 1.06 : 1.67), pos.z)
       if (!this.pos || this.pos.distanceTo(eye) > 3) this.pos = eye
       else this.pos.lerp(eye, 1 - Math.exp(-dt * 31))
@@ -412,11 +442,7 @@ export class Renderer {
       c.rotation.y += (Math.sin(time * 63 + 1) + 0.6 * Math.sin(time * 109)) * 0.013 * shake
       c.rotation.z += Math.sin(time * 54 + 4) * 0.024 * shake
     }
-    c.fov = mix(
-      driving ? 78 : settings.fov + rig.widen,
-      me.weapon === 1 ? 19 : me.weapon === 0 ? 51 : 58,
-      this.ads,
-    )
+    c.fov = mix(driving ? 78 : settings.fov + rig.widen, kits[me.weapon].zoom, this.ads)
     c.updateProjectionMatrix()
     c.updateMatrixWorld()
     this.arena.dome.position.copy(c.position)
@@ -434,7 +460,7 @@ export class Renderer {
     this.optics.uniforms.flare.value.set(0.5 + 0.5 * v.x, 0.5 + 0.5 * v.y, flare ? 0.59 : 0)
     this.key.position.copy(sun).applyQuaternion(c.quaternion.clone().invert())
     this.vm.environmentRotation.y = this.scene.environmentRotation.y + yaw
-    this.laser.visible = info.mod === 0 && !driving && !me.dead && !zoom && !info.reload
+    this.laser.visible = info.mod === 0 && !driving && !me.dead && !zoom && !info.reload && !(input.toss >= 0)
     if (this.laser.visible) {
       const start = vec(0.12 + 0.04 * bob, -0.11, -0.64)
           .applyQuaternion(c.quaternion)
@@ -447,7 +473,9 @@ export class Renderer {
         .addScaledVector(d, Math.min(rayWall(...args), rayWall(...args, 0, walls), carHit(others, ...args).t))
       this.laser.geometry.setFromPoints([start, end])
     }
-    this.effects(s, dt, thermal, settings.reduce)
+    this.effects(s, dt, thermal, settings.reduce, walls, age)
+    const flying = s.items.filter((i) => i.path && !i.active && i.owner === team)
+    this.arc.update(time, c.position, input.toss ?? -1, from, flying, walls)
     this.kick *= Math.exp(-dt * 17)
     this.flash.intensity *= Math.exp(-dt * 36)
     if (this.gun) this.gun.root.visible = false
@@ -456,16 +484,18 @@ export class Renderer {
     // Hold the pistol further out, so both hands stay in view.
     const [hx, hy, hz] = me.weapon === 2 ? [0.15, -0.105, -0.5] : [0.205, -0.142, -0.385]
     const reload = info.reload ? Math.sin((Math.PI * info.reload) / info.total) : 0
-    const lower = !input.fire && !zoom ? rig.run * 0.23 : 0
+    // Drop the weapon out of the way while the other hand lines up a throw.
+    this.stow = mix(this.stow, +(input.toss >= 0), 1 - Math.exp(-dt * 13))
+    const lower = Math.max(!input.fire && !zoom ? rig.run * 0.23 : 0, this.stow * 0.3)
     g.root.visible = true
     g.magazine.position.y = -0.224 - reload * 0.28
     g.root.position.set(
       mix(hx + 0.022 * bob + rig.bank * 0.038, 0, a),
       mix(hy + 0.018 * Math.cos(this.body.stride * 2) * walk, -0.016, a) - reload * 0.05 - lower * 0.38,
-      mix(hz, -0.385, a) + this.kick * 0.062,
+      mix(hz, -0.385, a) + this.kick * 0.075,
     )
     g.root.rotation.set(
-      this.kick * 0.077 + reload * 0.38 - lower,
+      this.kick * 0.094 + reload * 0.38 - lower,
       (1 - a) * 0.083 + reload * 0.39,
       0.052 * bob + reload * 0.88 - lower * 1.42 + rig.bank * 0.07,
     )

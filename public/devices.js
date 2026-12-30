@@ -1,6 +1,7 @@
 import * as T from './three.module.js'
 import { Batch } from './campus.js'
 import { gadget, fields } from './rules.js'
+import { flight } from './ballistics.js'
 import { breakup } from './materials.js'
 
 const dark = 0x242e3b,
@@ -130,7 +131,7 @@ export class Devices {
     this.live.clear()
     this.rings.forEach((m) => (m.visible = false))
   }
-  update(s, t) {
+  update(s, t, walls, age) {
     this.clock.value = t
     const wanted = new Set()
     for (const r of this.rings)
@@ -151,6 +152,13 @@ export class Devices {
         this.scene.add(obj)
       }
       obj.position.set(d.x, d.y, d.z)
+      if (k < 10 && !d.active) {
+        // Carry a throwable along its path between snapshots.
+        d.path ??= flight(d, walls)
+        const along = Math.min(age * 30, d.path.length - 1.001),
+          i = Math.floor(along)
+        obj.position.lerpVectors(d.path[i], d.path[i + 1], along - i)
+      }
       obj.rotation.y = k === 12 && d.axis ? Math.PI / 2 : 0
       obj.rotation.z = k < 10 && !d.active ? t * 8 : 0
       const area = obj.getObjectByName('field')
