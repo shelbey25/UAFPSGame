@@ -43,6 +43,8 @@ function reset(p, checkpoint) {
   Object.assign(p, checkpoint ? spawnPoint(start, 2.45) : p.bot ? spawnPoint(start, 7) : start, {
     y: 0,
     vy: 0,
+    vx: 0,
+    vz: 0,
     ground: true,
     yaw,
     pitch: 0,
@@ -313,6 +315,7 @@ export class Game {
     c.driver = -1
     c.speed = 0
     p.car = -1
+    p.vx = p.vz = 0
     p.y = 0
   }
   reload(p) {
@@ -692,6 +695,8 @@ export class Game {
         slow: me.slow,
         kick: me.kick,
         vy: me.vy,
+        vx: me.vx,
+        vz: me.vz,
         ground: me.ground,
       },
       units: this.units.map((p) => ({

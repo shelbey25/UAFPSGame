@@ -2,6 +2,10 @@
 
 A two-player WebGL territory-control game for desktop browsers. Each commander leads four AI teammates in a five-versus-five match. Practice mode gives the other command slot to the computer.
 
+## Explore Tuscaloosa
+
+Choose **Walk the Quad** for a single-player golden hour walk on the full-scale map. Read the [controls and map notes](QUAD.md) or see in-game views of [Denny Chimes](previews/quad-chimes.jpg), [Gorgas Library](previews/quad-library.jpg) and the [sunset](previews/quad-light.jpg).
+
 ## Start a game
 
 Use Node.js 22 or newer. On a fresh checkout, run `npm ci` once. Run `npm start` from this folder and open [the game](http://localhost:3000) in a desktop browser with WebGL 2 and graphics acceleration enabled.
@@ -80,10 +84,10 @@ See the [lounge](previews/lounge.png), [stadium](previews/stadium.png), [shield 
 
 Open **Settings** with the gear on the title screen or from the match menu. Changes are saved in this browser.
 
-- **Render scale** controls the internal resolution. Try 0.75 on slower GPUs. Hardware acceleration makes a large difference. The first session loads about 20 MB of local surface maps and sky data.
+- **Render scale** controls the internal resolution. Try 0.75 on slower GPUs. Hardware acceleration makes a large difference. The first session loads roughly 45 MB of local surface maps and sky data.
 - **Volumetric haze** sets the density of the sunlit fog. The default is 1. Lower it toward 0.45 to improve visibility in the distance.
 - **Motion blur** affects camera movement. Set it to 0 to switch it off. Aiming disables blur automatically. The weapon and HUD stay sharp.
-- **Lens flare & chromatic aberration** toggles the lens effects. **Reduce flash brightness** dims the flash overlay, fire particles and burst lighting.
+- **Lens effects & distortion** toggles the lens effects. **Reduce flash brightness** dims the flash overlay, fire particles and burst lighting.
 
 ## The arena
 
@@ -93,7 +97,7 @@ Upstairs windows provide views and firing lanes. Solid floors block shots, and a
 
 The six landmark centres use the approximate points from `Tuscaloosa-Tour.kmz` and local offsets from `Tuscaloosa-Layout.txt`. One game metre represents five horizontal metres between markers. Denny Chimes anchors the south end of the Quad at C. The library sits slightly east of north at D, the smaller Gorgas House Museum is northwest of it, and Smith Hall is east. B is on Saban Field inside Bryant-Denny Stadium, southwest of Chimes. The roofed Coleman Coliseum is across campus in the southeast.
 
-The tower uses its supplied height of 35.052 m. The tour contains no floor plans or building meshes. Footprints, interiors, other heights, streets, cover and objectives are fictionalized for play. All 47 buildings have ground-level passages. Spectator seating is scenery. This is an independent game with original team and character designs.
+The tower uses its supplied height of 35.052 m. The supplied KMZ contains no floor plans or building meshes. Footprints, interiors, other heights, streets, cover and objectives are fictionalized for play. All 47 buildings have ground-level passages. Spectator seating is scenery. This is an independent game with original team and character designs.
 
 Tour map references include Mapcarta and [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The layout draws on [UA's campus map collection](https://alabamamaps.ua.edu/contemporarymaps/campus/), the [orientation map](https://parents.sl.ua.edu/wp-content/uploads/sites/29/2025/01/PandFP-OrientationMap-2025-accessible.pdf), the [Quad map](https://uagameday.com/wp-content/uploads/2019/08/Quad-map-1.pdf), and [Rounders' listing](https://roundersonthestrip.com/contact/).
 
@@ -104,7 +108,7 @@ Tour map references include Mapcarta and [© OpenStreetMap contributors](https:/
 - `game.js` owns combat, objectives, inventory and vehicles. `equipment.js` simulates gadgets using parameters in `public/rules.js`. `navigation.js` caches shared route fields. `public/world.js` defines the campus and collision geometry used by server and client.
 - `public/interiors.js` and `public/coliseum.js` define the floor plans shared by physics, navigation, the map and the renderer. `public/furnish.js` builds the furnishings and controls the nearest interior lights. `public/campus.js`, `grove.js` and `models.js` build the landmarks, vegetation, vehicles, operators and first-person equipment. Instancing, distance culling and two character detail levels keep the scene manageable.
 - `public/materials.js` layers large-scale weathering over tiled PBR textures. A low directional light lines up with the HDR sky. A cached 4096 × 2048 shadow map handles fixed objects and a separate 1024 × 1024 map follows nearby moving objects.
-- `public/camera.js` traces 12 samples per fog pixel through the sun shadows at half width and height. The final pass combines the scene, depth-aware camera blur, contact shadows, bloom, the weapon layer, a warm color grade and ACES tone mapping.
+- `public/camera.js` traces 12, 26 or 40 samples per fog pixel through the sun shadows at half width and height. The final pass combines the scene, depth-aware camera blur, contact shadows, bloom, the weapon layer, a warm color grade and ACES tone mapping.
 - `public/particles.js` uses instanced GPU particles for sparks, dust, muzzle flashes, smoke, gas and explosive bursts. Flash grenades and triggered traps produce the bursts. Damage and hit detection are still controlled by the simulation. `public/render.js` animates the scene and integrates these effects.
 - `public/app.js`, `map.js`, and `audio.js` handle controls, UI, squad orders and synthesized effects. The [menu illustration and generation prompt](ART.md) are separate from the real-time scene.
 - Dependencies are Three.js, ws and Fontsource packages for Anton, Barlow Condensed and Inter. All runtime assets are served locally.
@@ -114,4 +118,4 @@ Tour map references include Mapcarta and [© OpenStreetMap contributors](https:/
 The textures and HDR environment in `public/assets/surfaces` come from [Poly Haven under CC0](https://polyhaven.com/license).
 
 - The sky uses [Qwantani Sunset (Pure Sky)](https://polyhaven.com/a/qwantani_sunset_puresky) by Greg Zaal and Jarod Guest.
-- The six surface sets are [Red Brick 03](https://polyhaven.com/a/red_brick_03), [Asphalt 02](https://polyhaven.com/a/asphalt_02), [Concrete Pavement 03](https://polyhaven.com/a/concrete_pavement_03), [Leafy Grass](https://polyhaven.com/a/leafy_grass), [Tree Bark 03](https://polyhaven.com/a/tree_bark_03) and [Metal Plate](https://polyhaven.com/a/metal_plate). Each includes 1K color, OpenGL normal and packed occlusion, roughness and metalness maps.
+- The original six surface sets are [Red Brick 03](https://polyhaven.com/a/red_brick_03), [Asphalt 02](https://polyhaven.com/a/asphalt_02), [Concrete Pavement 03](https://polyhaven.com/a/concrete_pavement_03), [Leafy Grass](https://polyhaven.com/a/leafy_grass), [Tree Bark 03](https://polyhaven.com/a/tree_bark_03) and [Metal Plate](https://polyhaven.com/a/metal_plate). Each includes 1K color, OpenGL normal and packed occlusion, roughness and metalness maps.

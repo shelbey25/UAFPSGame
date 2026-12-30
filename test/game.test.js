@@ -129,7 +129,7 @@ test('all building entrances are traversable in both directions, including the s
     for (const dir of [-1, 1]) {
       const p = { x: o.x, z: o.z - dir * (o.d / 2 + 1.6), y: 0, vy: 0, ground: true }
       const dirInput = { yaw: dir === 1 ? Math.PI : 0, f: 1, s: 0 }
-      for (let i = 0; i < (o.d + 3) * 5; i++) stepFoot(p, dirInput, 1 / 30)
+      for (let i = 0; i < (o.d + 3) * 6.5 + 2; i++) stepFoot(p, dirInput, 1 / 30)
       assert(dir * (p.z - o.z) > o.d / 2 + 0.8, o.name + ' ' + o.x)
     }
     assert(rayWall(o.x, 1.6, o.z, 1, 0, 0, o.w) < o.w)

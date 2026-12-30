@@ -16,7 +16,10 @@ const roomParam = new URLSearchParams(location.search)
   .replace(/[^A-Z0-9]/g, '')
   .slice(0, 5)
 const settings = {
-  fov: 74,
+  fov: 78,
+  bodycam: !matchMedia('(prefers-reduced-motion: reduce)').matches,
+  bloom: 1,
+  quality: 2,
   resolution: 1,
   sensitivity: 1,
   volume: 0.55,
@@ -177,7 +180,9 @@ function preferences() {
       ['volume', 'Sound volume', 0, 1, 0.05],
       ['sensitivity', 'Mouse sensitivity', 0.2, 2.5, 0.1],
       ['fov', 'Field of view', 60, 95, 1],
-      ['resolution', 'Render scale', 0.5, 1.35, 0.05],
+      ['quality', 'Lighting detail', 1, 3, 1],
+      ['resolution', 'Render scale', 0.5, 1.65, 0.05],
+      ['bloom', 'Bloom', 0, 2, 0.05],
       ['blur', 'Motion blur', 0, 1, 0.02],
       ['fog', 'Volumetric haze', 0.45, 1.45, 0.05],
     ]
@@ -205,7 +210,8 @@ function preferences() {
       )
       .join('') +
       [
-        ['optics', 'Lens flare & chromatic aberration'],
+        ['bodycam', 'Body camera motion'],
+        ['optics', 'Lens effects & distortion'],
         ['reduce', 'Reduce flash brightness'],
       ]
         .map(

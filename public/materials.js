@@ -17,7 +17,8 @@ export function texture(w, h, paint) {
 }
 
 function channel(name, suffix) {
-  const url = base + name + '_' + suffix + '_1k.jpg'
+  const url =
+    base + name + '_' + suffix + (['red_brick_03', 'grass_ground'].includes(name) ? '_2k.jpg' : '_1k.jpg')
   let t
   assetTasks.push(
     new Promise((resolve, reject) => {
@@ -26,7 +27,7 @@ function channel(name, suffix) {
   )
   t.wrapS = t.wrapT = T.RepeatWrapping
   if (suffix === 'diff') t.colorSpace = T.SRGBColorSpace
-  t.anisotropy = suffix === 'diff' ? 8 : 2
+  t.anisotropy = suffix === 'diff' ? 12 : 4
   return t
 }
 export function scanned(name, strength = 1, props = {}) {
@@ -84,7 +85,10 @@ function weather(m, k) {
     s.uniforms.breakup = { value: breakup }
     s.vertexShader =
       'varying vec3 site;\n' +
-      s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n site = position;')
+      s.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n site = (modelMatrix*vec4(position,1.)).xyz;',
+      )
     s.fragmentShader =
       'varying vec3 site; uniform sampler2D breakup;\n' +
       s.fragmentShader
@@ -96,6 +100,28 @@ function weather(m, k) {
         float grit=texture2D(breakup,plane*.63).r;
         float patina=smoothstep(.31,.71,n*.81+grit*.19);
         diffuseColor.rgb*=mix(vec3(.67,.62,.55),vec3(1.18,1.15,1.1),patina);
+          ${
+            k === 'concrete'
+              ? `
+           float pathNormal=max(0.,dot(normalize(vNormal),mat3(viewMatrix)*vec3(0.,1.,0.)));
+           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*1.4+vec3(.092,.084,.071),pathNormal);
+        `
+              : ''
+          }
+        ${
+          k === 'grass'
+            ? `
+          vec2 grainUV = site.xz*.35;
+          vec3 lawn = texture2D(map,grainUV).rgb;
+          vec3 cover = texture2D(map,vec2(grainUV.y,-grainUV.x)*.19).rgb;
+          float mow = smoothstep(-.9,.9,sin(site.x*.87+site.z*.12));
+          float tone = smoothstep(.26,.69,texture2D(breakup,plane*.077).r);
+          vec3 leaf = mix(vec3(.35,.52,.10),vec3(.51,.59,.15),tone);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(lawn,cover,.28)*leaf,.32);
+          diffuseColor.rgb = (.91+.09*mow)*diffuseColor.rgb*vec3(1.46,1.65,1.1) + .04*leaf;
+          `
+            : ''
+        }
         ${brick ? 'diffuseColor.rgb*=.62+.38*smoothstep(.0,3.+n,site.y);' : ''}
         ${road ? 'diffuseColor.rgb*=mix(vec3(.84,.85,.88),vec3(1.1),smoothstep(.37,.57,grit));' : ''}
       `,
@@ -104,6 +130,7 @@ function weather(m, k) {
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
         roughnessFactor=clamp(roughnessFactor*(.82+.33*patina),.28,1.);
+        ${k === 'grass' ? 'roughnessFactor=.94;' : ''}
         ${road ? 'roughnessFactor=mix(.32,roughnessFactor,smoothstep(.28,.48,n+.08*grit));' : ''}
       `,
         )
@@ -138,27 +165,67 @@ export function campusMaterials() {
       roughness: 0.19,
       metalness: 0.33,
       clearcoat: 0.45,
-      envMapIntensity: 1.15,
+      envMapIntensity: 1.68,
     }),
     iron: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.69 }),
     lamp: new T.MeshStandardMaterial({ vertexColors: true, emissive: 0xffad4c, emissiveIntensity: 4 }),
     paint: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, map: breakup }),
-    roof: new T.MeshStandardMaterial({ vertexColors: true, metalness: 0.26, roughness: 0.68, map: breakup }),
+    roof: scanned('roof_slates_02', 0.65),
+    tile: scanned('marble_tiles', 0.43, { roughness: 0.55 }),
+    heritage: weather(scanned('brick_wall_005', 0.76), 'brick'),
+    timber: scanned('wood_floor', 0.62),
     bark: scanned('tree_bark_03', 1.0),
     brick: weather(scanned('red_brick_03', 0.84), 'brick'),
     concrete: weather(scanned('concrete_pavement_03', 0.65), 'concrete'),
     asphalt: weather(scanned('asphalt_02', 0.55, { roughness: 0.93 }), 'asphalt'),
-    grass: weather(scanned('leafy_grass', 0.76), 'grass'),
+    grass: weather(
+      scanned('grass_ground', 0.57, { color: 0xd4f7b6, aoMapIntensity: 0.46, roughness: 1, metalness: 0 }),
+      'grass',
+    ),
   }
+  // Thin reflected sky and warm sun streaks on slightly irregular windowpanes.
+  mat.glass.onBeforeCompile = (shader) => {
+    shader.uniforms.sunWorld = { value: sun }
+    shader.fragmentShader =
+      'uniform vec3 sunWorld;\n' +
+      shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `
+      vec3 reflected=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
+      float highlight=max(0.,dot(sunWorld,reflected));
+      float pane=smoothstep(.12,.25,texture2D(map,vMapUv).b);
+      float fresnel=pow(1.-max(0.,dot(normalize(vViewPosition),normal)),3.);
+      outgoingLight+=vec3(1.,.64,.27)*(pow(highlight,640.)*12.+pow(highlight,24.)*.41)*(.52+.48*pane);
+      outgoingLight+=vec3(.12,.23,.38)*smoothstep(-.1,.35,reflected.y)*(.34+fresnel);
+      #include <opaque_fragment>`,
+      )
+  }
+  // Landmark windows have modeled divisions and their own vertex tint.
+  mat.sash = mat.glass.clone()
+  mat.sash.map = texture(128, 128, (g, w, h) => {
+    const sky = g.createLinearGradient(0, 0, 8, h)
+    sky.addColorStop(0, '#c6d1dc')
+    sky.addColorStop(1, '#8596a5')
+    g.fillStyle = sky
+    g.fillRect(0, 0, w, h)
+  })
+  mat.sash.onBeforeCompile = mat.glass.onBeforeCompile
+  mat.sash.roughness = 0.1
+  mat.sash.metalness = 0.37
   return mat
 }
 
 // Map the photographed 6.15-degree sun onto our 13-degree sun. The lower
 // hemisphere contributes warm, dim bounce to the prefiltered reflections.
-export const sun = new T.Vector3(0.96, 0.235, -0.208).normalize()
-export function lightCampus(scene, renderer) {
+export const sun = new T.Vector3(-0.93, 0.264, 0.337).normalize()
+export function lightCampus(scene, renderer, walk = false) {
   const hdr = new HDRLoader().loadAsync(base + 'sunset.hdr')
-  const skyUniforms = { sky: { value: null }, sun: { value: sun }, cloud: { value: breakup } }
+  const skyUniforms = {
+    sky: { value: null },
+    sun: { value: sun },
+    cloud: { value: breakup },
+    seconds: { value: 0 },
+  }
   const dome = new T.Mesh(
     new T.SphereGeometry(510, 40, 24),
     new T.ShaderMaterial({
@@ -170,7 +237,7 @@ export function lightCampus(scene, renderer) {
       gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       gl_Position.z=gl_Position.w;
     }`,
-      fragmentShader: `varying vec3 dir; uniform sampler2D sky,cloud; uniform vec3 sun;
+      fragmentShader: `varying vec3 dir; uniform sampler2D sky,cloud; uniform float seconds; uniform vec3 sun;
     void main(){
       vec3 d=normalize(dir);
       float az=atan(d.z,d.x)-atan(sun.z,sun.x);
@@ -183,8 +250,8 @@ export function lightCampus(scene, renderer) {
       float mie=.48/pow(max(.035,1.56-1.49*mu),1.5);
       vec3 haze=vec3(1.,.57,.24)*mie;
       float horizon=exp(-max(0.,d.y)*5.);
-      vec3 c=min(radiance,vec3(22.))*vec3(.37,.285,.26);
-      vec2 uvCloud=d.xz*.095/max(.055,d.y+.025);
+      vec3 c=min(radiance,vec3(22.))*vec3(.34,.31,.33);
+      vec2 uvCloud=d.xz*.095/max(.055,d.y+.025)+vec2(seconds*.00091,0.);
       float water=texture2D(cloud,uvCloud).r*.76+texture2D(cloud,uvCloud*3.1).r*.24;
       float veil=smoothstep(.45,.67,water)*smoothstep(.05,.34,d.y);
       c=mix(c,mix(vec3(1.82,1.15,.68),vec3(.42,.43,.51),smoothstep(.47,.64,water)),veil*.78);
@@ -223,12 +290,12 @@ export function lightCampus(scene, renderer) {
       env.flipY = true
       env.needsUpdate = true
       scene.environment = env
-      scene.environmentRotation.y = 0.84
-      scene.environmentIntensity = 0.54
+      scene.environmentRotation.y = -2.18
+      scene.environmentIntensity = 0.75
     }),
   )
-  scene.add(new T.HemisphereLight(0xc2d4ff, 0xc69979, 0.73))
-  const light = new T.DirectionalLight(0xffba77, 5.25)
+  scene.add(new T.HemisphereLight(0xd7e5ff, 0xd9aa82, 1.12))
+  const light = new T.DirectionalLight(0xffca86, 5.7)
   light.position.copy(sun).multiplyScalar(320)
   light.castShadow = true
   light.shadow.mapSize.set(4096, 2048)
@@ -236,10 +303,31 @@ export function lightCampus(scene, renderer) {
   light.shadow.camera.updateProjectionMatrix()
   light.shadow.bias = -0.000075
   light.shadow.normalBias = 0.037
-  scene.add(light)
+  // Follow the visitor in quantized steps, retaining crisp nearby branch shadows
+  // without rebuilding a kilometre-size atlas on every frame.
+  const focus = new T.Vector3(1e5, 0, 1e5)
+  scene.add(light, light.target)
+  if (walk) {
+    light.shadow.mapSize.set(4096, 2048)
+    Object.assign(light.shadow.camera, { left: -111, right: 111, bottom: -48, top: 63 })
+    light.shadow.camera.updateProjectionMatrix()
+    scene.fog = new T.FogExp2(0xd5cec1, 0.00205)
+  }
+  function sunlight(eye, t) {
+    skyUniforms.seconds.value = t
+    const warmth = 0.5 + 0.5 * Math.sin(t * 0.052)
+    light.intensity = 5.23 + warmth * 0.52
+    light.color.setRGB(1, 0.576 + 0.045 * warmth, 0.275 + 0.054 * warmth)
+    if (walk && focus.distanceToSquared(eye) > 26 * 26) {
+      focus.set(Math.round(eye.x / 20) * 20, 0, Math.round(eye.z / 20) * 20)
+      light.target.position.copy(focus)
+      light.position.copy(focus).addScaledVector(sun, 320)
+      renderer.shadowMap.needsUpdate = true
+    }
+  }
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFSoftShadowMap
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.needsUpdate = true
-  return { sun, dome, light }
+  return { sun, dome, light, sunlight }
 }

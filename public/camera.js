@@ -2,12 +2,12 @@ import * as T from './three.module.js'
 import { breakup } from './materials.js'
 
 const vertexShader = `
-  varying vec2 v;
-  void main(){ v=uv; gl_Position=vec4(position.xy,0.,1.); }
+  varying vec2 screen;
+  void main(){ screen=uv; gl_Position=vec4(position.xy,0.,1.); }
 `
 const common = `
   #include <packing>
-  varying vec2 v;
+  varying vec2 screen;
   uniform mat4 inverseVP, shadowVP;
   uniform sampler2D frame, zBuffer, occlusion;
   uniform vec3 eye, sun;
@@ -17,6 +17,7 @@ const common = `
     return p.xyz/p.w;
   }
   float visibility(vec3 coord){
+    if(any(lessThan(coord,vec3(0.)))||any(greaterThan(coord,vec3(1.))))return .88;
     float z=unpackRGBAToDepth(texture2D(occlusion,coord.xy));
     return step(coord.z-.00013,z);
   }
@@ -27,23 +28,41 @@ const volume =
   common +
   `
   uniform sampler2D noiseTex;
-  uniform float time, fog;
+  uniform float time, fog, lightSteps;
+  uniform vec4 entry;
+  uniform vec3 jamb;
+  float shaft(vec3 p) {
+    vec2 rel=p.xz-entry.xy;
+    float z=dot(rel,entry.zw), h=p.y-jamb.x;
+    float cosine=dot(sun.xz,entry.zw);
+    if(cosine<.06 || z>0. || -z>jamb.z || h<0. || h>3.45)return 0.;
+    vec2 right=vec2(entry.w,-entry.z);
+    float x=dot(rel,right);
+    if(abs(x)>jamb.y)return 0.;
+    vec3 hit=p-z*sun/cosine;
+    float edge=abs(dot(hit.xz-entry.xy,right));
+    float v=hit.y-jamb.x;
+    float aperture=(1.-smoothstep(jamb.y-.12,jamb.y,edge))*(1.-smoothstep(3.06,3.19,v));
+    return aperture*mix(.31,1.,smoothstep(2.39,2.64,v))*(.36+.64*cosine);
+  }
+  #define v screen
   void main(){
     float depth=texture2D(zBuffer,v).r;
     vec3 delta=reconstruct(v,depth)-eye;
     float dist=length(delta);
     vec3 ray=delta/max(.001,dist);
-    float reach=min(dist,184.);
-    if(depth>.999998)reach=75.;
-    vec3 stepSize=ray*(reach/12.);
+    float reach=min(dist,260.);
+    if(depth>.999998)reach=92.;
+    vec3 stepSize=ray*(reach/lightSteps);
     float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
     vec3 p=eye+stepSize*jitter;
     vec3 lightPos=(shadowVP*vec4(p,1.)).xyz;
     vec3 lightStep=(shadowVP*vec4(stepSize,0.)).xyz;
     float lit=0.,air=0.;
-    for(int j=0;j<12;j++){
+    for(int j=0;j<40;j++){ if(float(j)>=lightSteps)break;
       float n=texture2D(noiseTex,p.xz*.019+time*vec2(.0021,.0007)).r;
-      float density=(.23+.77*exp(-max(0.,p.y)*.103))*(.33+1.36*n);
+      float density=(.28+.72*exp(-max(0.,p.y)*.118))*(.25+1.47*n);
+      density*=.97+.21*sin(dot(p,vec3(.13,.23,.01))+.42*time)*cos(p.z*.14-time*.28);
       lit+=density*visibility(lightPos);
       air+=density;
       lightPos+=lightStep;p+=stepSize;
@@ -51,11 +70,21 @@ const volume =
     float mu=dot(ray,sun);
     float rayleigh=.75*(1.+mu*mu);
     float mie=.55/pow(1.49-1.40*mu,1.5);
-    float optical=air*reach/12.*.0057*fog;
+    float optical=air*reach/lightSteps*.00214*fog;
     float trans=exp(-optical);
-    vec3 tint=vec3(.275,.315,.38)*rayleigh;
-    tint+=vec3(1.,.55,.185)*(lit/max(.01,air))*(.55+.24*mie);
+    vec3 tint=vec3(.20,.26,.36)*rayleigh;
+    tint+=vec3(1.,.55,.185)*(lit/max(.01,air))*(.48+.31*mie+2.98*pow(max(mu,0.),70.));
     vec3 scattered=tint*(1.-trans);
+    if(jamb.y>0.){
+      float path=min(dist,15.);
+      float dy=path/16.;
+      float sum=0.;
+      for(int j=0;j<16;j++){
+        vec3 a=eye+ray*(float(j)+jitter)*dy;
+        sum+=shaft(a)*(.36+texture2D(noiseTex,a.xy*.42+time*.011).r);
+      }
+      scattered+=vec3(1.,.55,.21)*sum*dy*.115*(.58+.08*mie)*fog;
+    }
     // Low-pass the very bright sources before combining with the atmosphere.
     vec3 bloom=vec3(0.);
     for(int i=0;i<8;i++){
@@ -70,7 +99,19 @@ const volume =
 const finish =
   common +
   `
-  uniform sampler2D haze, weapon, actorDepth;
+  uniform sampler2D haze, weapon, actorDepth, radiance, meter;
+  uniform float barrel, bloom, clarity;
+  vec2 v;
+  // A camera sensor picks up a halo at several scales around bright sources.
+  vec3 halation(vec2 uv,float scale) {
+    vec2 delta=pixel*exp2(scale)*1.1;
+    vec3 col=textureLod(radiance,uv,scale).rgb*4.;
+    col+=textureLod(radiance,uv+delta,scale).rgb;
+    col+=textureLod(radiance,uv-delta,scale).rgb;
+    col+=textureLod(radiance,uv+vec2(delta.x,-delta.y),scale).rgb;
+    col+=textureLod(radiance,uv-vec2(delta.x,-delta.y),scale).rgb;
+    return col*.125;
+  }
   uniform bool showWeapon;
   uniform vec3 flare;
   uniform float fringe, heat, blur, grain;
@@ -78,20 +119,20 @@ const finish =
   vec3 grade(vec3 c){
     // Work in linear light before applying ACES. Cool the toe and retain gold in the shoulder.
     float lum=dot(c,vec3(.2126,.7152,.0722));
-    vec3 tint=mix(vec3(.98,.95,1.05),vec3(1.12,.96,.78),smoothstep(.01,.98,lum));
-    vec3 graded=mix(vec3(lum),c,1.075)*tint;
+    vec3 tint=mix(vec3(.95,1.,1.07),vec3(1.054,.992,.927),smoothstep(.01,.98,lum));
+    vec3 graded=mix(vec3(lum),c,1.046)*tint;
     return max(vec3(.0),graded+vec3(.002,.003,.005)*(1.-smoothstep(.0,.14,lum)));
   }
   float shadows(vec3 world){
     vec3 p=(actorVP*vec4(world,1.)).xyz*.5+.5;
     if(any(lessThan(p,vec3(.002)))||any(greaterThan(p,vec3(.998))))return 1.;
     float shadow=0.;
-    for(int i=0;i<4;i++){
-      vec2 offset=(vec2(i%2,i/2)-.5)/1024.;
+    for(int i=0;i<9;i++){
+      vec2 offset=(vec2(i%3,i/3)-1.)/1024.;
       shadow+=step(texture2D(actorDepth,p.xy+offset).r+.0013,p.z);
     }
     float direct=visibility((shadowVP*vec4(world,1.)).xyz);
-    return 1.-shadow*(.046+.125*direct);
+    return 1.-shadow*(.21+.46*direct)/9.;
   }
   // Paired horizon taps cancel the local slope on flat ground.
   float contact(vec3 pos){
@@ -153,7 +194,10 @@ const finish =
     return heat>.5?c:antialias(c);
   }
   void main(){
-    vec2 p=v-.5;float r=dot(p,p);
+    vec2 p=screen-.5;
+    float r=dot(p,p);
+    v=.5+p*(1.+barrel*(r-.50));
+    vec2 iris=p*vec2(pixel.y/pixel.x,1.);
     float depth=texture2D(zBuffer,v).r;
     vec3 pos=reconstruct(v,depth);
     vec3 c=sampleScene(pos,depth);
@@ -169,6 +213,15 @@ const finish =
       }
       if(depth<.999998)c*=shadows(pos)*contact(pos);
       vec4 mist=texture2D(haze,v);
+      // Suppress depth bleeding from bright sky onto foreground fine detail.
+      vec2 q=pixel*2.;
+      float edge=abs(texture2D(zBuffer,v+q).r-texture2D(zBuffer,v-q).r);
+      if(edge>.0015 && depth<.998)mist=mix(mist,vec4(0.,0.,0.,1.),.65);
+      vec3 local=(texture2D(frame,v+vec2(pixel.x,0)).rgb+
+        texture2D(frame,v-vec2(pixel.x,0)).rgb+
+        texture2D(frame,v+vec2(0,pixel.y)).rgb+
+        texture2D(frame,v-vec2(0,pixel.y)).rgb)*.25;
+      c+=clamp(texture2D(frame,v).rgb-local,-.12*c,.12*c)*clarity;
       c=c*mist.a+mist.rgb;
       if(showWeapon){
         vec4 gun=texture2D(weapon,v);
@@ -178,17 +231,49 @@ const finish =
       float glow=.004/(.024+length(p-f))+
         .09*(1.-smoothstep(.0,.045,length(p+.38*f)))+
         .05*(1.-smoothstep(.0,.11,length(p+.84*f)));
-      c+=vec3(1.,.57,.23)*glow*flare.z;
-      c=grade(c);
+      c+=vec3(1.,.57,.23)*glow*flare.z*step(.999966,texture2D(zBuffer,clamp(flare.xy,vec2(.002),vec2(.998))).r);
+      float sunDepth = texture2D(zBuffer,clamp(flare.xy,vec2(.002),vec2(.998))).r;
+      vec2 sunOffset=(v-flare.xy)*vec2(pixel.y/pixel.x,1.);
+      float rad=length(sunOffset);
+      float beam=pow(abs(cos(5.*atan(sunOffset.y,sunOffset.x))),28.);
+      float glint=(.004/(rad+.0015)+beam*.023/(rad+.006))*exp(-rad*9.);
+      c+=vec3(1.,.70,.34)*glint*step(.99997,sunDepth)*flare.z;
+      if(bloom>.0)
+        c+=bloom*(.115*halation(v,.8)+.124*halation(v,2.65)+.146*halation(v,4.8));
+      c=grade(c*texture2D(meter,vec2(.5)).r*2.);
     }
-    c*=1.-.67*r;
+    c*=1.-.48*r-.51*r*r;
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     float noise=fract(52.982*fract(dot(gl_FragCoord.xy+grain,vec2(.06711056,.00583715))));
-    gl_FragColor.rgb+=(noise-.5)*.008;
+    gl_FragColor.rgb+=(noise-.5)*.015;
   }
 `
+// Prefilter bright pixels before building the mip chain. Luminance is stored
+// in log space so the sun occupies only its actual share of the light meter.
+const brightPass = `
+  varying vec2 screen;
+  uniform sampler2D frame;
+  uniform vec2 pixel;
+  void main(){
+    vec3 a=texture2D(frame,screen+.5*pixel).rgb+texture2D(frame,screen-.5*pixel).rgb;
+    vec3 b=texture2D(frame,screen+.5*pixel*vec2(1.,-1.)).rgb+texture2D(frame,screen+.5*pixel*vec2(-1.,1.)).rgb;
+    vec3 c=min((a+b)*.25,vec3(20.));
+    float l=dot(c,vec3(.2126,.7152,.0722));
+    gl_FragColor=vec4(max(c-.72,0.)*smoothstep(.69,2.3,l),clamp((log2(.001+l)+9.)/14.,0.,1.));
+  }`
+const adaptation = `
+  varying vec2 screen;
+  uniform sampler2D radiance,prior;
+  uniform float elapsed,resetEye;
+  void main(){
+    float l=exp2(14.*textureLod(radiance,vec2(.5),12.).a-9.);
+    float target=.5*clamp(pow(.238/max(.018,l),.43),.68,1.92);
+    float last=texture2D(prior,vec2(.5)).r;
+    float value=mix(last,target,max(resetEye,1.-exp(-elapsed*(last>target?3.3:1.35))));
+    gl_FragColor=vec4(value,value,value,1.);
+  }`
 function buffer(type, depth = false) {
   const t = new T.WebGLRenderTarget(1, 1, { type, depthBuffer: depth })
   if (depth) t.depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType)
@@ -202,6 +287,11 @@ export class Optics {
     this.scene = buffer(type, true)
     this.view = buffer(type, true)
     this.haze = buffer(type)
+    this.glow = buffer(type)
+    this.glow.texture.generateMipmaps = true
+    this.glow.texture.minFilter = T.LinearMipmapLinearFilter
+    this.read = buffer(type)
+    this.write = buffer(type)
     const gl = r.getContext()
     const samples = gl.getInternalformatParameter(
       gl.RENDERBUFFER,
@@ -241,7 +331,18 @@ export class Optics {
       fringe: 0,
       heat: 0,
       blur: 0,
+      entry: new T.Vector4(),
+      jamb: new T.Vector3(),
       grain: 0,
+      barrel: 0,
+      clarity: 0,
+      bloom: 1,
+      lightSteps: 24,
+      radiance: this.glow.texture,
+      meter: this.read.texture,
+      prior: this.read.texture,
+      elapsed: 0,
+      resetEye: 1,
     }
     for (const [name, value] of Object.entries(props)) this.uniforms[name] = { value }
     const pass = (fragmentShader) =>
@@ -252,6 +353,8 @@ export class Optics {
         depthTest: false,
         depthWrite: false,
       })
+    this.extract = pass(brightPass)
+    this.adapt = pass(adaptation)
     this.atmosphere = pass(volume)
     this.grade = pass(finish)
     this.quad = new T.Mesh(new T.PlaneGeometry(2, 2), this.grade)
@@ -269,6 +372,7 @@ export class Optics {
     this.r.setSize(w, h, false)
     this.scene.setSize(w, h)
     this.view.setSize(w, h)
+    this.glow.setSize(Math.ceil(w / 2), Math.ceil(h / 2))
     this.haze.setSize(Math.ceil(w / 2), Math.ceil(h / 2))
     this.uniforms.pixel.value.set(1 / w, 1 / h)
     this.reset()
@@ -309,10 +413,25 @@ export class Optics {
     u.heat.value = Number(thermal)
     u.time.value = time
     u.fringe.value = settings.optics ? 0.0028 : 0
+    u.lightSteps.value = [12, 12, 26, 40][settings.quality ?? 2]
+    u.barrel.value = settings.optics && !ads ? 0.165 : 0
+    u.bloom.value = settings.bloom ?? 1
+    u.clarity.value = settings.quality === 1 ? 0.18 : 0.53
     u.grain.value = (time * 17) % 64
     u.fog.value = settings.fog ?? 1
     const cut = this.cut || this.lastEye.distanceToSquared(c.position) > 5 || dt > 0.07
     u.blur.value = cut || ads ? 0 : (settings.blur ?? 0.42) * Math.min(1, 0.01667 / Math.max(0.001, dt))
+    u.resetEye.value = this.cut ? 1 : 0
+    u.elapsed.value = dt
+    this.quad.material = this.extract
+    r.setRenderTarget(this.glow)
+    r.render(this.post, vcam)
+    u.prior.value = this.read.texture
+    this.quad.material = this.adapt
+    r.setRenderTarget(this.write)
+    r.render(this.post, vcam)
+    ;[this.read, this.write] = [this.write, this.read]
+    u.meter.value = this.read.texture
     this.quad.material = this.atmosphere
     r.setRenderTarget(this.haze)
     if (!thermal) r.render(this.post, vcam)

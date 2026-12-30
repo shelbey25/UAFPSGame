@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#171719" />
+    <title>Walk the Quad · Crimson Front</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/walk.css" />
+    <link rel="preload" href="/anton.woff2" as="font" type="font/woff2" crossorigin />
+    <script type="importmap">
+      { "imports": { "three": "/three.module.js" } }
+    </script>
+  </head>
+  <body>
+    <canvas id="view" aria-label="Walking tour of the Quad" tabindex="0"></canvas>
+    <div id="cover">
+      <div class="intro">
+        <div class="cap">The University of Alabama</div>
+        <h1>Walk the Quad</h1>
+        <div id="status" role="status">Opening the campus</div>
+        <progress value="0" max="1"></progress>
+        <button id="enter" class="primary" hidden>Start walking</button>
+        <p id="keys">WASD to walk &nbsp; · &nbsp; Mouse to look &nbsp; · &nbsp; M for the map</p>
+      </div>
+      <a href="/" class="home">Main menu</a>
+    </div>
+    <main id="overlay" hidden>
+      <div id="location">
+        <div class="cap" id="compass">Tuscaloosa</div>
+        <strong id="place"></strong>
+      </div>
+      <div id="quick">
+        <button id="atlas" title="Campus map (M)">Map</button>
+        <button id="audio" title="Toggle sound">Sound on</button>
+        <button id="pause" title="Tour settings (Tab)">Menu</button>
+      </div>
+      <div id="hint" role="status"></div>
+      <div id="pad"><i></i></div>
+      <button id="run">Run</button>
+    </main>
+    <dialog id="panel">
+      <header>
+        <div>
+          <span class="cap">Tuscaloosa, AL</span>
+          <h2>Walk the Quad</h2>
+        </div>
+        <button id="resume">Resume</button>
+      </header>
+      <nav>
+        <button id="placesTab" aria-pressed="true">Campus map</button
+        ><button id="optionsTab" aria-pressed="false">Camera &amp; audio</button>
+      </nav>
+      <section id="places">
+        <div>
+          <canvas id="map" aria-label="North-up map of campus with your current position"></canvas>
+          <p>Choose a stop or click the map to move there.</p>
+        </div>
+        <div id="destinations"></div>
+      </section>
+      <section id="options" hidden>
+        <div class="controls">
+          <label
+            >Graphics<select id="quality">
+              <option value="1">Performance</option>
+              <option value="2">High</option>
+              <option value="3">Cinematic</option>
+            </select></label
+          >
+          <label>Render scale <input id="resolution" type="range" min=".45" max="1.65" step=".05" /></label>
+          <label>Field of view <input id="fov" type="range" min="45" max="98" /></label>
+          <label>Sun haze<input id="fog" type="range" min="0" max="2" step=".05" /></label>
+          <label>Bloom<input id="bloom" type="range" min="0" max="2" step=".05" /></label>
+          <label>Motion blur<input id="blur" type="range" min="0" max="1" step=".05" /></label>
+          <label>Body camera<input id="bodycam" type="checkbox" /></label>
+          <label>Lens effects<input id="optics" type="checkbox" /></label>
+          <label>Pedestrians<input id="crowd" type="checkbox" /></label>
+          <label>Volume<input id="volume" type="range" min="0" max="1" step=".05" /></label>
+          <label>Sensitivity<input id="sensitivity" type="range" min=".2" max="2.5" step=".05" /></label>
+          <button id="fullscreen">Fullscreen</button>
+        </div>
+        <p>
+          Move with WASD. Use the mouse, drag or press the arrow keys to look around. Hold Shift to run or C
+          to crouch. Press H to hide the controls, P to save a photo, F for fullscreen and Tab to open this
+          menu.
+        </p>
+      </section>
+      <footer><a href="/">Main menu</a><a href="/quad.json" download>Map data</a></footer>
+    </dialog>
+    <a id="credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
+      >© OpenStreetMap contributors</a
+    >
+    <script type="module" src="/walk.js"></script>
+  </body>
+</html>

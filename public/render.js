@@ -1,3 +1,5 @@
+import { BodyCam } from './bodycam.js'
+import { chimeClock } from './audio.js'
 import { Devices } from './devices.js'
 import { SQUAD, barrierBox } from './rules.js'
 import * as T from './three.module.js'
@@ -6,13 +8,25 @@ import { texture, assetTasks } from './materials.js'
 import { Optics } from './camera.js'
 import { Particles } from './particles.js'
 import { firearm, operator, rover, palette } from './models.js'
-import { distance, rayWall, clamp, stepFoot, groundAt, carCover, carPads, separateCars } from './world.js'
+import {
+  landmarks,
+  distance,
+  rayWall,
+  clamp,
+  stepFoot,
+  groundAt,
+  carCover,
+  carPads,
+  separateCars,
+} from './world.js'
 
 const vec = (...a) => new T.Vector3(...a)
 const mix = T.MathUtils.lerp
 const angle = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t
 export class Renderer {
   constructor(canvas) {
+    this.body = new BodyCam()
+    this.bells = chimeClock()
     this.r = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
     this.r.autoClear = false
     this.r.toneMapping = T.ACESFilmicToneMapping
@@ -164,6 +178,7 @@ export class Renderer {
   }
   reset() {
     this.pos = null
+    this.body.reset()
     this.ads = this.kick = 0
     this.flash.intensity = 0
     this.optics.reset()
@@ -213,6 +228,17 @@ export class Renderer {
   }
   project(x, y, z) {
     const p = vec(x, y, z).project(this.camera)
+    // Invert the lens pass to pin HUD markers to their world-space points.
+    const warp = this.optics.uniforms.barrel.value
+    if (warp && Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1) {
+      const px = p.x,
+        py = p.y
+      for (let i = 0; i < 4; i++) {
+        const scale = 1 + warp * ((p.x * p.x + p.y * p.y) * 0.25 - 0.5)
+        p.x = px / scale
+        p.y = py / scale
+      }
+    }
     if (p.z > 1 || p.z < 0 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1) return null
     return [((p.x + 1) * innerWidth) / 2, ((1 - p.y) * innerHeight) / 2]
   }
@@ -248,7 +274,7 @@ export class Renderer {
     const walls = s.items.filter((i) => i.kind === 12).map(barrierBox)
     const c = this.camera
     const scale =
-      Math.min(devicePixelRatio, 1.5, Math.sqrt(2550000 / (innerWidth * innerHeight))) * settings.resolution
+      Math.min(devicePixelRatio, 1.5, Math.sqrt(4300000 / (innerWidth * innerHeight))) * settings.resolution
     const w = Math.round(innerWidth * scale),
       h = Math.round(innerHeight * scale)
     if (this.optics.resize(w, h)) {
@@ -310,7 +336,17 @@ export class Renderer {
     let yaw = input.yaw,
       pitch = input.pitch + info.kick
     const walk = info.ground === false ? 0 : Math.min(1, me.speed / 6) * (1 - this.ads),
-      bob = Math.sin(time * 11.5) * walk
+      rig = this.body.update(dt, {
+        speed: me.speed,
+        yaw,
+        pitch,
+        strafe: input.s,
+        ground: info.ground,
+        sprint: input.run && input.f > 0,
+        aim: this.ads,
+        enabled: settings.bodycam && !me.dead && !driving,
+      }),
+      bob = rig.bob
     if (driving) {
       const car = this.cars[me.car]
       yaw = -car.rotation.y
@@ -330,14 +366,24 @@ export class Renderer {
       if (!this.pos || this.pos.distanceTo(eye) > 3) this.pos = eye
       else this.pos.lerp(eye, 1 - Math.exp(-dt * 31))
       c.position.copy(this.pos)
-      c.position.y += bob * 0.025
+      c.position.add(vec(rig.dx, rig.dy, rig.dz))
+      if (!me.dead) {
+        pitch = rig.pitch
+        yaw = rig.yaw
+      }
+      this.bells(dt, c.position, yaw, landmarks.chimes)
     }
-    c.rotation.set(pitch, -yaw, me.dead ? -0.19 : bob * 0.002, 'YXZ')
-    c.fov = mix(driving ? 78 : settings.fov, me.weapon === 1 ? 19 : me.weapon === 0 ? 51 : 58, this.ads)
+    c.rotation.set(pitch, -yaw, me.dead ? -0.19 : rig.roll, 'YXZ')
+    c.fov = mix(
+      driving ? 78 : settings.fov + rig.widen,
+      me.weapon === 1 ? 19 : me.weapon === 0 ? 51 : 58,
+      this.ads,
+    )
     c.updateProjectionMatrix()
     c.updateMatrixWorld()
     this.arena.dome.position.copy(c.position)
     this.arena.roomLights(c.position)
+    this.arena.sunlight(c.position, time)
     this.arena.breeze(time, c.position, this.r.shadowMap.needsUpdate)
     const sun = this.arena.sun,
       v = sun.clone().multiplyScalar(300).add(c.position).project(c)
@@ -369,18 +415,18 @@ export class Renderer {
     const g = (this.gun = this.guns[me.weapon + team * 3]),
       a = this.ads
     const reload = info.reload ? Math.sin((Math.PI * info.reload) / info.total) : 0
-    const lower = input.run && input.f > 0 && !input.fire && !zoom ? 0.12 : 0
+    const lower = !input.fire && !zoom ? rig.run * 0.23 : 0
     g.root.visible = true
     g.magazine.position.y = -0.224 - reload * 0.28
     g.root.position.set(
-      mix(0.205 + 0.015 * bob, 0, a),
-      mix(-0.142 + 0.01 * Math.cos(time * 23) * walk, -0.016, a) - reload * 0.05 - lower * 0.38,
+      mix(0.205 + 0.022 * bob + rig.bank * 0.038, 0, a),
+      mix(-0.142 + 0.018 * Math.cos(this.body.stride * 2) * walk, -0.016, a) - reload * 0.05 - lower * 0.38,
       -0.385 + this.kick * 0.062,
     )
     g.root.rotation.set(
       this.kick * 0.077 + reload * 0.38 - lower,
       (1 - a) * 0.083 + reload * 0.39,
-      0.018 * bob + reload * 0.88,
+      0.052 * bob + reload * 0.88 - lower * 1.42 + rig.bank * 0.07,
     )
     this.optics.render(
       this.scene,

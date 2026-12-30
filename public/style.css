@@ -1711,3 +1711,22 @@ kbd {
     align-self: stretch;
   }
 }
+
+.explore {
+  color: #ffe4b7;
+  text-transform: uppercase;
+  font-family: var(--display);
+  text-decoration: none;
+  border-color: #efc2879c;
+  background: linear-gradient(110deg,#342316e8,#53352499);
+  display:flex;
+  align-items:center;
+}
+.explore:hover,.explore:focus-visible{background:#653d25e8}
+#play .actions{margin-top:clamp(15px,3.5vh,46px)}
+#play .practice{margin-top:0}
+@media(max-height:670px){
+  #play .actions{margin-top:2vh;gap:1vh}
+  #play .actions .btn{height:7.2vh;min-height:28px}
+  #play h1{font-size:min(13.4vh,23vw)}
+}

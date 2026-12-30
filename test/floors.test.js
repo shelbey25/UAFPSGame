@@ -39,26 +39,30 @@ test('every stair is accessible from the lobby on foot and works in both directi
     for (const run of [false, true]) {
       const flight = room.plan.stairs
       const p = { x: room.x, z: room.z + 4.35, y: 0, vy: 0, ground: true }
-      for (let i = 0; i < 17; i++) stepFoot(p, { ...still, s: 1 }, 1 / 30)
+      for (let i = 0; i < 23; i++) stepFoot(p, { ...still, s: 1 }, 1 / 30)
+      for (let rest = 0; rest < 12; rest++) stepFoot(p, still, 1 / 30)
       assert(Math.abs(p.x - flight.x) < 0.2, room.name)
       for (const up of [true, false]) {
-        for (let i = 0; i < (run ? 28 : 43); i++) {
+        for (let i = 0; i < (run ? 34 : 57); i++) {
           const y = p.y
           stepFoot(p, { ...still, f: 1, yaw: up ? 0 : Math.PI, run }, 1 / 30)
           assert(p.ground && Math.abs(p.y - y) < 0.25, room.name)
           assert(up ? p.y >= y : p.y <= y)
         }
+        for (let rest = 0; rest < 12; rest++) stepFoot(p, still, 1 / 30)
         assert.equal(p.y, up ? flight.top : 0, room.name)
         if (up) {
           // Walk away from the landing onto the slab, jump, and return to the stairs.
-          for (let i = 0; i < 17; i++) stepFoot(p, { ...still, s: -1 }, 1 / 30)
+          for (let i = 0; i < 23; i++) stepFoot(p, { ...still, s: -1 }, 1 / 30)
+          for (let rest = 0; rest < 12; rest++) stepFoot(p, still, 1 / 30)
           assert(Math.abs(p.x - room.x) < 0.2, room.name)
           for (let i = 0; i < 30; i++) {
             stepFoot(p, { ...still, jump: i === 0 }, 1 / 30)
             assert(p.y >= flight.top && p.y + 1.98 <= flight.roof + 1e-6)
           }
           assert.equal(p.y, flight.top)
-          for (let i = 0; i < 17; i++) stepFoot(p, { ...still, s: 1 }, 1 / 30)
+          for (let i = 0; i < 23; i++) stepFoot(p, { ...still, s: 1 }, 1 / 30)
+          for (let rest = 0; rest < 12; rest++) stepFoot(p, still, 1 / 30)
         }
       }
     }

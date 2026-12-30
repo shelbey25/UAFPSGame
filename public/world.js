@@ -363,8 +363,9 @@ export function move(p, dx, dz, r = 0.46, extra = []) {
 export function stepFoot(p, input, dt, extra = []) {
   let { f, s, yaw, run, aim, crouch } = input
   const sprint = run && !aim && !crouch && f > 0 && !input.fire
-  const speed = p.rooted > 0 ? 0 : (crouch ? 3 : aim ? 3.75 : sprint ? 9.4 : 6.1) * (p.slow > 0 ? 0.42 : 1)
-  const k = (dt * speed) / Math.max(1, Math.hypot(f, s)),
+  const speed =
+    p.rooted > 0 ? 0 : (crouch ? 2.1 : aim ? 2.95 : sprint ? 7.85 : 4.65) * (p.slow > 0 ? 0.42 : 1)
+  const k = speed / Math.max(1, Math.hypot(f, s)),
     c = Math.cos(yaw),
     a = Math.sin(yaw)
   p.crouch = !!crouch
@@ -379,7 +380,17 @@ export function stepFoot(p, input, dt, extra = []) {
   p.y = clamp(p.y + p.vy * dt, space.floor, maxY)
   p.ground = p.y === space.floor
   if (p.ground || p.y === maxY) p.vy = 0
-  move(p, (a * f + c * s) * k, (-c * f + a * s) * k, 0.46, extra)
+  // Match acceleration and braking on the server and in client prediction.
+  const damp = p.rooted || p.ai || p.bot ? 1 : 1 - Math.exp(-dt * (p.ground ? (s || f ? 13 : 19) : 4.8))
+  const vx = (a * f + c * s) * k,
+    vz = (-c * f + a * s) * k
+  p.vx = (p.vx || 0) * (1 - damp) + vx * damp
+  p.vz = (p.vz || 0) * (1 - damp) + vz * damp
+  const x = p.x,
+    z = p.z
+  move(p, p.vx * dt, p.vz * dt, 0.46, extra)
+  if (Math.abs(p.x - x) < 0.0001) p.vx = 0
+  if (Math.abs(p.z - z) < 0.0001) p.vz = 0
 }
 export function rayWall(x, y, z, dx, dy, dz, max, pad = 0, boxes = solids) {
   if (boxes === solids) boxes = nearby(x, z, pad + max * Math.max(Math.abs(dx), Math.abs(dz)))
