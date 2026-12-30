@@ -1,7 +1,7 @@
 import { BodyCam } from './bodycam.js'
 import { chimeClock } from './audio.js'
 import { Devices } from './devices.js'
-import { SQUAD, barrierBox, joyride } from './rules.js'
+import { SQUAD, barrierBox, joyride, KNOCKBACK, MARKER, EXPLOSIVE } from './rules.js'
 import * as T from './three.module.js'
 import { buildCampus, Batch } from './campus.js'
 import { texture, assetTasks } from './materials.js'
@@ -14,6 +14,7 @@ import { landmarks, groundAt, distance, rayWall, clamp, stepFoot, carHit, separa
 const vec = (...a) => new T.Vector3(...a)
 const mix = T.MathUtils.lerp
 const angle = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t
+const tracers = { [KNOCKBACK]: 0xa9bcff, [MARKER]: 0xff3b52, [EXPLOSIVE]: 0xff9436 }
 export class Renderer {
   constructor(canvas) {
     this.body = new BodyCam()
@@ -47,7 +48,7 @@ export class Renderer {
     this.vm.add(this.flash)
     this.laser = new T.Line(
       new T.BufferGeometry().setFromPoints([vec(), vec()]),
-      new T.LineBasicMaterial({ color: 0xff2741, transparent: true, opacity: 0.57 }),
+      new T.LineBasicMaterial({ color: 0xff2741, transparent: true, opacity: 0.57, depthWrite: false }),
     )
     this.laser.frustumCulled = false
     scene.add(this.laser)
@@ -100,9 +101,15 @@ export class Renderer {
       this.vm.environment = scene.environment
       this.vm.environmentIntensity = 0.94
       this.r.shadowMap.needsUpdate = true
+      // Stand a marked rival in view too, so the first scan of a match has nothing left to compile.
+      const { root } = this.people[1],
+        marks = [{ root, floor: 0, strength: 1 }]
+      root.position.z = -4
+      root.visible = true
       this.fleet.rehearse(() =>
-        this.optics.render(scene, this.camera, this.vm, this.vcam, {}, 0, 0, false, false),
+        this.optics.render(scene, this.camera, this.vm, this.vcam, {}, 0, 0, false, false, marks),
       )
+      root.visible = false
     })
     this.shells = []
     this.rays = []
@@ -147,7 +154,7 @@ export class Renderer {
     for (let i = 0; i < 40; i++) {
       const ray = new T.Line(
         new T.BufferGeometry().setFromPoints([vec(), vec()]),
-        new T.LineBasicMaterial({ color: 0xffdc89, transparent: true }),
+        new T.LineBasicMaterial({ transparent: true, depthWrite: false }),
       )
       const shell = brass.clone()
       for (const m of [ray, shell]) {
@@ -190,12 +197,17 @@ export class Renderer {
       const ray = this.rays.find((p) => p.life <= 0)
       if (ray) {
         ray.geometry.setFromPoints([start.clone().lerp(end, 0.035), end])
+        ray.material.color.set(tracers[f.mod] || 0xffdc89)
         ray.frustumCulled = false
         ray.visible = true
         ray.life = 0.083
       }
       this.particles.emit(start, 'muzzle', this.t)
-      if (f.wall) this.particles.emit(end, 'hit', this.t)
+      const along = end.clone().sub(start).normalize(),
+        near = end.clone().addScaledVector(along, -0.12)
+      if (f.burst) this.particles.pop(near, along, this.t)
+      else if (f.wall) this.particles.emit(end, 'hit', this.t)
+      if (f.shove) this.particles.gust(near, along, this.t)
       if (me) {
         this.kick = 1
         this.flash.intensity = 2.3
@@ -482,6 +494,14 @@ export class Renderer {
       (1 - a) * 0.083 + reload * 0.39,
       0.052 * bob + reload * 0.88 - lower * 1.42 + rig.bank * 0.07,
     )
+    // Only rivals your team has marked carry a reveal timer. Their hidden parts fade as it runs out.
+    const marks = s.units
+      .filter((u) => u.reveal && this.people[u.id].root.visible)
+      .map((u) => ({
+        root: this.people[u.id].root,
+        floor: u.y,
+        strength: clamp((u.reveal - age) * 4, 0, 1),
+      }))
     this.optics.render(
       this.scene,
       c,
@@ -492,6 +512,8 @@ export class Renderer {
       time,
       thermal,
       zoom,
+      marks,
+      thermal ? [] : s.items.filter((i) => i.active && i.kind === 0),
     )
   }
 }

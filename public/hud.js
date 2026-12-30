@@ -1,5 +1,5 @@
 import { icon, weaponIcon } from './icons.js'
-import { callsigns, gadget, joyride, REDEPLOY } from './rules.js'
+import { callsigns, gadget, joyride, canDeploy, HOLD, REDEPLOY } from './rules.js'
 import { kits, mods, teams, zones, minX, minZ, X, Z } from './world.js'
 import { mapDraw } from './map.js'
 
@@ -162,7 +162,14 @@ export function deployScreen(s, team) {
   if (chosen) lost = null
   lastChoice = chosen
   const ready = me.dead <= 0.001,
-    owned = s.zones.filter((z) => z.owner === team)
+    owned = s.zones.filter((z) => z.owner === team),
+    open = owned.some((z) => canDeploy(z, team))
+  // Say why a destination was dropped, for as long as it stays closed.
+  const dropped = s.zones.find((z) => z.id === lost),
+    news =
+      dropped && !canDeploy(dropped, team)
+        ? 'Terminal ' + lost + (dropped.owner === team ? ' is under capture. ' : ' was lost. ')
+        : ''
   panel.style.setProperty('--team', colors[team])
   meter(panel, 1 - me.dead / REDEPLOY)
   text(get('deployTeam'), teams[team] + '  /  ' + owned.length + ' of 5 terminals')
@@ -171,18 +178,21 @@ export function deployScreen(s, team) {
     get('deployTitle'),
     chosen
       ? 'Deploying at ' + s.zones.find((z) => z.id === chosen).name
-      : owned.length
+      : open
         ? 'Choose a terminal'
-        : 'Awaiting capture',
+        : owned.length
+          ? 'Terminals locked'
+          : 'Awaiting capture',
   )
   text(
     get('deployHint'),
     !owned.length
       ? 'Your team must capture a terminal before you can return.'
-      : chosen
-        ? 'Select another terminal to change your destination.'
-        : (lost ? 'Terminal ' + lost + ' was lost. ' : '') +
-          'Click a friendly terminal or press its letter key.',
+      : !open
+        ? 'Rivals are capturing every terminal you hold. You can return once a capture stops.'
+        : chosen
+          ? 'Select another terminal to change your destination.'
+          : news + 'Click a friendly terminal or press its letter key.',
   )
   text(
     get('deployBonus'),
@@ -191,25 +201,31 @@ export function deployScreen(s, team) {
   mapDraw(get('deployMap'), s, team, 0, false, 4, true)
   locations.forEach(({ option, pin }, i) => {
     const z = s.zones[i],
-      available = z.owner === team,
-      on = z.id === chosen
+      mine = z.owner === team,
+      available = canDeploy(z, team),
+      on = z.id === chosen,
+      taken = z.progress / (30 * HOLD)
     for (const button of [option, pin]) {
       button.disabled = !available
       button.setAttribute('aria-pressed', String(on))
     }
-    pin.hidden = !available
+    pin.hidden = !mine
     text(
       option.querySelector('small'),
       available
         ? on
           ? 'Selected'
-          : z.user >= 0 || z.contested
+          : z.contested
             ? 'Contested'
             : 'Available'
-        : z.owner < 0
-          ? 'Neutral'
-          : 'Enemy controlled',
+        : mine
+          ? 'Under capture · ' + (z.contested ? 'Contested' : Math.round(100 * taken) + '%')
+          : z.owner < 0
+            ? 'Neutral'
+            : 'Enemy controlled',
     )
-    option.classList.toggle('danger', available && (z.user >= 0 || z.contested))
+    meter(option, taken)
+    option.classList.toggle('locked', mine && !available)
+    option.classList.toggle('danger', available && z.contested)
   })
 }

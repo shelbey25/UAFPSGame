@@ -1,5 +1,6 @@
 import * as T from './three.module.js'
 import { breakup } from './materials.js'
+import { Xray } from './xray.js'
 
 const vertexShader = `
   varying vec2 screen;
@@ -99,8 +100,8 @@ const volume =
 const finish =
   common +
   `
-  uniform sampler2D haze, weapon, actorDepth, radiance, meter;
-  uniform float barrel, bloom, clarity;
+  uniform sampler2D haze, weapon, actorDepth, radiance, meter, marked;
+  uniform float barrel, bloom, clarity, outline;
   vec2 v;
   // A camera sensor picks up a halo at several scales around bright sources.
   vec3 halation(vec2 uv,float scale) {
@@ -210,6 +211,18 @@ const finish =
     vec2 away=(screen-front.xy)/pixel;
     return away/max(1.,length(away))*pixel*front.z*exp(-gap*gap)*behind;
   }
+  // Fill the hidden parts of marked opponents, brightest along each limb, and run an even line around them.
+  vec4 silhouette(){
+    vec4 body=texture2D(marked,v);
+    float around=0.;
+    for(int i=0;i<12;i++){
+      float a=float(i)*.5236;
+      around+=texture2D(marked,v+pixel*outline*vec2(cos(a),sin(a))).r;
+    }
+    float line=smoothstep(0.,.2,around/12.)*(1.-body.b);
+    vec3 ink=mix(vec3(.82,.02,.07),vec3(1.,.27,.32),clamp(line+body.g,0.,1.));
+    return vec4(ink,min(1.,body.r*mix(.78,1.,body.g)+line));
+  }
   void main(){
     vec2 p=screen-ripple()-.5;
     float r=dot(p,p);
@@ -218,6 +231,7 @@ const finish =
     float depth=texture2D(zBuffer,v).r;
     vec3 pos=reconstruct(v,depth);
     vec3 c=sampleScene(pos,depth);
+    float held=0.;
     if(heat>.5){
       float l=dot(c,vec3(.25,.55,.2));
       c=c.r>.72&&c.b>.72&&c.g<.16?vec3(2.,.48,.045):vec3(.021,.074,.13)+vec3(.17,.31,.44)*l;
@@ -243,6 +257,7 @@ const finish =
       if(showWeapon){
         vec4 gun=texture2D(weapon,v);
         c=c*(1.-gun.a)+gun.rgb;
+        held=gun.a;
       }
       vec2 f=flare.xy-.5;
       float glow=.004/(.024+length(p-f))+
@@ -263,6 +278,10 @@ const finish =
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    if(outline>0.){
+      vec4 red=silhouette();
+      gl_FragColor.rgb=mix(gl_FragColor.rgb,red.rgb,red.a*(1.-held));
+    }
     float noise=fract(52.982*fract(dot(gl_FragCoord.xy+grain,vec2(.06711056,.00583715))));
     gl_FragColor.rgb+=(noise-.5)*.015;
   }
@@ -362,8 +381,12 @@ export class Optics {
       prior: this.read.texture,
       elapsed: 0,
       resetEye: 1,
+      marked: null,
+      outline: 0,
     }
     for (const [name, value] of Object.entries(props)) this.uniforms[name] = { value }
+    this.xray = new Xray(r, this.uniforms)
+    this.uniforms.marked.value = this.xray.target.texture
     const pass = (fragmentShader) =>
       new T.ShaderMaterial({
         uniforms: this.uniforms,
@@ -396,13 +419,14 @@ export class Optics {
     this.r.setSize(w, h, false)
     this.scene.setSize(w, h)
     this.view.setSize(w, h)
+    this.xray.target.setSize(w, h)
     this.glow.setSize(Math.ceil(w / 2), Math.ceil(h / 2))
     this.haze.setSize(Math.ceil(w / 2), Math.ceil(h / 2))
     this.uniforms.pixel.value.set(1 / w, 1 / h)
     this.reset()
     return true
   }
-  render(scene, c, vm, vcam, settings, dt, time, thermal, ads) {
+  render(scene, c, vm, vcam, settings, dt, time, thermal, ads, marks = [], smoke = []) {
     const r = this.r,
       u = this.uniforms,
       sun = this.arena.sun,
@@ -412,6 +436,8 @@ export class Optics {
     r.clear()
     r.render(scene, c)
     u.occlusion.value = this.arena.light.shadow.map.texture
+    u.outline.value = marks.length && Math.max(1.5, this.scene.height / 460)
+    if (marks.length) this.xray.draw(marks, smoke, c)
     // Only moving actor meshes are on layer two. The static 4K shadow map stays cached.
     const center = c.getWorldDirection(new T.Vector3()).multiplyScalar(24).add(c.position)
     center.y = 1.2

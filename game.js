@@ -9,8 +9,11 @@ import {
   starterAmmo,
   roster,
   loadout,
+  canDeploy,
+  impact,
+  EXPLOSIVE,
 } from './public/rules.js'
-import { deploy, updateItems, shieldHit, knockback } from './equipment.js'
+import { deploy, updateItems, shieldHit, knockback, strike, burst } from './equipment.js'
 import {
   zones,
   spawns,
@@ -152,6 +155,7 @@ export class Game {
       progress: 0,
       user: -1,
       contested: false,
+      siege: false,
     }))
     this.cars = carPads.map((_, id) => freshCart(id))
     this.orders = [0, 1].map(() => Array.from({ length: SQUAD }, order))
@@ -256,7 +260,7 @@ export class Game {
     if (this.winner !== null) return
     if (!p || p.bot || t > 1) return
     if (m.type === 'deploy') {
-      if (p.dead && m.death === p.deaths && this.zones.some((z) => z.id === m.zone && z.owner === t))
+      if (p.dead && m.death === p.deaths && this.zones.some((z) => z.id === m.zone && canDeploy(z, t)))
         p.deploy = m.zone
       return
     }
@@ -505,10 +509,11 @@ export class Game {
     }
     // The frame soaks up whatever a rider is spared, so a cart under fire always wears down.
     const power = b ? [14, 44, 20][p.weapon] : k.damage,
+      blast = p.mod === EXPLOSIVE && hit < k.range ? power * impact.blast : 0,
       guard = target?.car >= 0 ? 0.56 : 1,
       struck = target ? this.cars[target.car] : panel.car
-    const dented = !!struck && this.dent(struck, target ? power * (1 - guard) : power, p)
-    this.fx.push({
+    const dented = !!struck && this.dent(struck, (power + blast) * (target ? 1 - guard : 1), p)
+    const shot = {
       type: 'shot',
       id: p.id,
       x: p.x + dx * hit,
@@ -516,8 +521,19 @@ export class Game {
       z: p.z + dz * hit,
       wall: !target && hit < k.range,
       car: dented ? struck.id : undefined,
-    })
-    if (target) this.damage(target, Math.ceil(power * (head ? 1.85 : 1) * guard), p, k.name, head)
+      mod: p.mod,
+      burst: !!blast,
+    }
+    this.fx.push(shot)
+    if (target) {
+      this.damage(target, Math.ceil((power * (head ? 1.85 : 1) + blast) * guard), p, k.name, head)
+      shot.shove = strike(p, target, dx, dz, power)
+    }
+    if (blast) {
+      // Set it off just short of the surface, so the wall it hit shields whoever is behind it.
+      const near = Math.max(0, hit - 0.1)
+      burst(this, p, { x: p.x + dx * near, y: y + dy * near, z: p.z + dz * near }, blast, target)
+    }
     if (!b)
       p.velocity += k.kick * (p.mod === 2 ? 0.56 : 1) * (p.crouch ? 0.8 : 1) * (p.input.aim ? 0.8 : 1) * 32
   }
@@ -855,6 +871,8 @@ export class Game {
         z.progress = 0
         this.fx.push({ type: 'capture', team: user.team, zone: z.id })
       }
+      // Holding the key keeps the owners from returning here, even while a defender contests the ring.
+      z.siege = here.some((p) => p.team !== z.owner && p.capturing)
       if (z.owner >= 0 && this.ticks % 30 === 0) this.score[z.owner]++
     }
     const out = [0, 1].map(
@@ -928,11 +946,11 @@ export class Game {
     if (this.winner === null)
       for (const p of this.units) {
         if (!p.dead) continue
-        const owned = this.zones.filter((z) => z.owner === p.team)
-        const picked = owned.find((z) => z.id === p.deploy)
+        const open = this.zones.filter((z) => canDeploy(z, p.team))
+        const picked = open.find((z) => z.id === p.deploy)
         if (!picked) p.deploy = null
         if (p.dead > 0.001) continue
-        const checkpoint = p.bot || p.ai ? this.closest(p, owned) : picked
+        const checkpoint = p.bot || p.ai ? this.closest(p, open) : picked
         if (checkpoint) reset(p, checkpoint)
       }
   }

@@ -1,5 +1,5 @@
-import { free, distance, overlaps, move, rayWall, cartFits } from './public/world.js'
-import { gadget, barrierBox, fields } from './public/rules.js'
+import { free, distance, overlaps, move, rayWall, cartFits, clamp } from './public/world.js'
+import { gadget, barrierBox, fields, impact, KNOCKBACK, MARKER } from './public/rules.js'
 const dt = 1 / 30
 // All slots and cooldowns are authoritative. A swap can't transfer a used device into a fresh slot.
 export function deploy(g, p, id) {
@@ -210,6 +210,28 @@ export function shieldHit(items, x, y, z, dx, dy, dz, max) {
     for (const t of [(-proj - root) / len, (-proj + root) / len]) if (t > 0 && t < max) max = t
   }
   return max
+}
+// What the shooter's attachment does to the opponent a round has just struck.
+// Returns whether it shoved them. Spawn protection and a seat in a cart both hold them steady.
+export function strike(p, u, dx, dz, power) {
+  if (u.dead || u.shield > 0) return false
+  if (p.mod === MARKER) u.reveal = Math.max(u.reveal, impact.mark)
+  if (p.mod !== KNOCKBACK || u.car >= 0) return false
+  const k = (power * impact.shove) / (Math.hypot(dx, dz) || 1)
+  u.pushX += dx * k
+  u.pushZ += dz * k
+  return true
+}
+// Explosive rounds go off where they land and catch opponents standing close by.
+export function burst(g, p, { x, y, z }, power, struck) {
+  for (const u of g.units) {
+    if (u === struck || u.dead || u.team === p.team) continue
+    const ray = [x, y, z, u.x - x, clamp(y, u.y + 0.2, u.y + 1.6) - y, u.z - z],
+      d = Math.hypot(...ray.slice(3))
+    if (d >= impact.reach || g.trace(...ray, 1) < 1 || shieldHit(g.items, ...ray, 1) < 1) continue
+    const guard = u.car >= 0 ? 0.56 : 1
+    g.damage(u, Math.ceil(power * guard * (1 - d / impact.reach)), p, 'Explosive round')
+  }
 }
 export function knockback(p, walls) {
   if (Math.abs(p.pushX) + Math.abs(p.pushZ) < 0.04) return

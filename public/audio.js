@@ -78,7 +78,13 @@ export function sound(kind, level = 1, pan = 0) {
     play(1800, 0.14 * level, 0.05, 0, true, pan)
   } else if (kind === 'seat') for (const t of [0, 0.09]) play(520, 0.12, 0.09, t, true)
   else if (kind === 'alarm') for (const t of [0, 0.13]) play(1180, 0.075, 0.085, t, false, 0, 1)
-  else if (kind === 'boom') {
+  else if (kind === 'burst') {
+    play(1700, 0.55 * level, 0.19, 0, true, pan)
+    play(104, 0.6 * level, 0.23, 0, false, pan, 0.3)
+  } else if (kind === 'shove') {
+    play(620, 0.5 * level, 0.17, 0, true, pan)
+    play(172, 0.42 * level, 0.15, 0, false, pan, 0.38)
+  } else if (kind === 'boom') {
     // Crack, body and rolling rumble, then the chassis slamming back down among falling scrap.
     play(5600, 0.9 * level, 0.2, 0, true, pan)
     play(1150, 1.25 * level, 1.3, 0.01, true, pan)

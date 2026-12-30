@@ -57,7 +57,7 @@ export const kits = [
     range: 72,
   },
 ]
-export const mods = ['Laser', 'Thermal', 'Stabilizer']
+export const mods = ['Laser', 'Thermal', 'Stabilizer', 'Knockback', 'Marker', 'Explosive']
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 export function free(x, z, r = 0.46, y = 0, extra = []) {

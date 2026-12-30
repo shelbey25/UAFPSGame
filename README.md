@@ -22,11 +22,13 @@ The Node server is intended for a trusted local network. The public Sites build 
 
 Crimson starts with A and Cobalt with E. Approach a terminal on foot and **hold E for eight uninterrupted seconds** within the small illuminated ring. Leaving, releasing the key, firing, reloading or an enemy entering the ring resets the attempt. One operator must complete the hold. A second teammate cannot shorten it. Control transfers directly at completion.
 
-Each checkpoint earns one point per second. Reach 600 points, lead after seven minutes or eliminate every opposing player while they hold no checkpoints. If your team loses its last checkpoint, surviving players can retake one. Until then, dead players wait on standby. AI teammates automatically return at the nearest friendly checkpoint after six seconds.
+Each checkpoint earns one point per second. Reach 600 points, lead after seven minutes or eliminate every opposing player while they hold no checkpoints. If your team loses its last checkpoint, surviving players can retake one. Until then, dead players wait on standby. AI teammates automatically return after six seconds at the nearest friendly checkpoint that is not under capture.
 
 ## Choose a respawn
 
 After each death, use the [deployment map](previews/redeploy.png), select a terminal in the list or press its **A–E** key. Only terminals your team owns are available. You can change your choice during the four-second countdown. If you wait until the timer ends, choosing a terminal deploys you immediately. Losing the selected terminal cancels that choice. Press **M** to manage the squad while waiting.
+
+A terminal turns amber and **locks while an opponent there is holding E to capture it**. Nobody on your team can return there until they let go, and a choice already made for it is cancelled. Contesting the ring stops the capture but does not unlock the terminal while the key is down. An opponent who is only standing nearby does not lock it.
 
 Every commander returns with full magazines and the standard reserve plus one extra magazine per weapon for each respawn so far this match. For example, the rifle starts with 150 reserve rounds, gets 180 on the first return and 210 on the second. This bonus resets at the start of a new match. Respawning preserves both the 30-second terminal refill timer and equipment cooldowns.
 
@@ -39,11 +41,24 @@ Use **Loadout** to pick your starting weapon and shared attachment. Click a slot
 | Q and F | Smoke, flash, shockwave, proximity mine, shield bubble, pulse scan, med mist, stasis, EMP, frag | 16–28 seconds per slot |
 | Z       | Spikes, poison gas, barrier, snare, alarm                                                       | 36–48 seconds          |
 
+Pick one attachment. It works with all three weapons.
+
+| Attachment | Effect                                                                                                                                                                                                           |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Laser      | Improves accuracy while moving                                                                                                                                                                                   |
+| Thermal    | Shows opponents through smoke while you aim                                                                                                                                                                      |
+| Stabilizer | Steadies follow-up shots                                                                                                                                                                                         |
+| Knockback  | Each hit shoves the opponent away: about 0.8 m with the rifle, 1.1 m with the pistol and 2.6 m with the sniper                                                                                                   |
+| Marker     | Each hit marks the opponent for your team for five seconds, as a scan does                                                                                                                                       |
+| Explosive  | Rounds burst where they land. A body hit deals 32 instead of 28 with the rifle, 41 instead of 36 with the pistol and 98 instead of 87 with the sniper. Opponents within 2.2 m take a few points of splash damage |
+
+Knockback does not move Joyride riders or anyone under spawn protection. Walls, barriers and shield bubbles stop the splash from explosive rounds. AI teammates hit for less, so their knockback and splash are weaker too.
+
 A bubble blocks shots in both directions. A barrier blocks movement and shots. Place it on a level surface away from terminals. Deploying a trap replaces your previous trap. Shockwaves can also launch you.
 
-A **pulse scan** covers an 18 m radius for eight seconds. An **alarm** triggers within 5 m on its floor and then scans a 14 m radius for twelve seconds. During either scan, a red diamond tracks opponents in your view through walls and floors. Red dots also appear on the tactical map and minimap. Tracking continues for **three seconds** after an opponent leaves the last active scan or the field expires. Re-entry refreshes the timer.
+A **pulse scan** covers an 18 m radius for eight seconds. An **alarm** triggers within 5 m on its floor and then scans a 14 m radius for twelve seconds. During either scan, a red diamond tracks opponents in your view through walls and floors. Any part of a marked opponent's body that is behind something shows as a **solid red shape with a bright outline**, while parts in plain view look normal. Smoke counts as cover. Red dots also appear on the tactical map and minimap. Only the team that marked them sees any of this. Tracking continues for **three seconds** after an opponent leaves the last active scan or the field expires. Re-entry refreshes the timer.
 
-On **Teammates**, select Atlas, Echo, Nova or Scout. Pick a weapon and attachment for each. Rifle users favor medium range. Snipers engage at longer distances and pistol users move faster and close the gap. Laser sights improve accuracy in motion, thermal optics detect through smoke and stabilizers improve follow-up shots. Teammate equipment stays locked through the match, including reconnects.
+On **Teammates**, select Atlas, Echo, Nova or Scout. Pick a weapon and attachment for each. Rifle users favor medium range. Snipers engage at longer distances and pistol users move faster and close the gap. Teammates can use all six attachments. Teammate equipment stays locked through the match, including reconnects.
 
 ## Command the team
 
@@ -120,7 +135,8 @@ The current map supersedes the compressed layout from the original KMZ and text 
 - `public/lofts.js` fits rooms to mapped shells and supplies the same oriented boxes to navigation, collision, the tactical map and `loft-art.js`. `public/cart.js` and `public/fleet.js` model and animate the Joyrides.
 - `public/materials.js` layers large-scale weathering over tiled PBR textures. A low directional light lines up with the HDR sky. A cached 4096 × 2048 shadow map handles fixed objects and a separate 2048 × 2048 map follows nearby moving objects.
 - `public/camera.js` traces 12, 26 or 40 samples per fog pixel through the sun shadows at half width and height. The final pass combines the scene, depth-aware camera blur, contact shadows, bloom, the weapon layer, a warm color grade and ACES tone mapping.
-- `public/particles.js` uses instanced GPU particles for sparks, dust, muzzle flashes, smoke, gas and explosive bursts. Flash grenades and triggered traps produce the bursts. Damage and hit detection are still controlled by the simulation. `public/render.js` animates the scene and integrates these effects.
+- `public/xray.js` redraws marked opponents against the finished depth buffer to find the parts that are covered. The final pass in `camera.js` paints those parts red. It adds no work while nobody is marked.
+- `public/particles.js` uses instanced GPU particles for sparks, dust, muzzle flashes, smoke, gas and explosive bursts. Flash grenades, triggered traps and explosive rounds produce the bursts. Damage and hit detection are still controlled by the simulation. `public/render.js` animates the scene and integrates these effects.
 - `public/app.js`, `map.js`, and `audio.js` handle controls, UI, squad orders and synthesized effects. The [menu illustration and generation prompt](ART.md) are separate from the real-time scene.
 - Dependencies are Three.js, ws and Fontsource packages for Anton, Barlow Condensed and Inter. All runtime assets are served locally.
 

@@ -1775,6 +1775,14 @@ kbd {
   color: #0b1a2a;
   box-shadow: 0 0 0 5px var(--team);
 }
+/* Yours, but a rival is capturing it. */
+#locations button:disabled {
+  opacity: 1;
+  color: #ffdb8a;
+  background: #453313;
+  border-color: #ffb43d;
+  box-shadow: 0 0 0 4px #0c162399;
+}
 #destinations {
   flex: 1;
   display: grid;
@@ -1802,6 +1810,11 @@ kbd {
 #destinations button:disabled {
   opacity: 0.43;
 }
+#destinations button.locked {
+  opacity: 0.9;
+  border-left: 4px solid #ffb43d;
+  background: linear-gradient(90deg, #ffb43d40 calc(100% * var(--fill)), #ffb43d12 0);
+}
 #destinations button kbd {
   border-radius: 0;
   font: 700 1.13em/1 var(--display);
@@ -1822,7 +1835,8 @@ kbd {
   color: #bbcada;
   margin-top: 0.29em;
 }
-#destinations .danger small {
+#destinations .danger small,
+#destinations .locked small {
   color: #ffdb8a;
 }
 #destinations svg {

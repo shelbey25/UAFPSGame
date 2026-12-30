@@ -259,6 +259,43 @@ export class Particles {
   spark(p, t, v, life, width, length, color = [8, 2.75, 0.34]) {
     this.fire.put(p, t, v, life, color, 1, 0, width, length, Math.random())
   }
+  // Explosive round: a fist of flame, a few hot fragments and a wisp of smoke.
+  pop(p, along, t) {
+    const { random } = Math,
+      fling = (power) => new T.Vector3().randomDirection().multiplyScalar(power * (0.35 + random()))
+    if (this.blast.intensity < 26) {
+      this.flare(p, 26, 6, 15)
+      // Hold the light off the surface, so it washes over the wall instead of burning a spot into it.
+      this.blast.position.copy(p).addScaledVector(along, -0.7)
+    }
+    for (let i = 0; i < 9; i++) {
+      const life = 0.1 + random() * 0.2,
+        size = 0.3 + random() * 0.45
+      this.fire.put(p, t, fling(4.4), life, [10, 5.2, 1.6], 1, 1, size, 0, random())
+    }
+    for (let i = 0; i < 13; i++)
+      this.spark(p, t, fling(11), 0.15 + random() * 0.28, 0.013, 0.08 + random() * 0.17)
+    for (let i = 0; i < 4; i++) {
+      const life = 0.5 + random() * 0.4,
+        size = 0.5 + random() * 0.4
+      this.dust.put(p, t, fling(2.4), life, [0.17, 0.15, 0.13], 0.62, 2, size, 0, random())
+    }
+  }
+  // Knockback round: a ring of air punched out around the impact, carried along by the shove.
+  gust(p, along, t) {
+    const { random } = Math,
+      side = new T.Vector3(-along.z, 0, along.x).normalize()
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI) / 8,
+        life = 0.24 + random() * 0.1,
+        size = 0.26 + random() * 0.2
+      const v = new T.Vector3(0, Math.sin(a), 0)
+        .addScaledVector(side, Math.cos(a))
+        .multiplyScalar(5.4 + random())
+        .addScaledVector(along, 1.5)
+      this.dust.put(p, t, v, life, [0.8, 0.86, 1], 0.55, 2, size, 0, random())
+    }
+  }
   emit(p, kind, t) {
     const burst = kind === 'blast',
       impact = kind === 'hit',

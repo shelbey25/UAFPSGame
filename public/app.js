@@ -1,6 +1,6 @@
 import { hudBar, cartPanel, deployScreen } from './hud.js'
 import { locker, squadScreen } from './locker.js'
-import { callsigns, SQUAD, loadout, roster, HOLD, joyride } from './rules.js'
+import { callsigns, SQUAD, loadout, roster, canDeploy, HOLD, joyride } from './rules.js'
 import { icon } from './icons.js'
 import { mapDraw, orderText } from './map.js'
 import { sound, volume, motor } from './audio.js'
@@ -595,14 +595,12 @@ function sendInput() {
 }
 setInterval(sendInput, 1000 / 30)
 function chooseSpawn(id) {
-  if (
-    !active ||
-    !state?.units[team].dead ||
-    dialog ||
-    !$('tactical').hidden ||
-    !state.zones.some((z) => z.id === id && z.owner === team)
-  )
+  const zone = state?.zones.find((z) => z.id === id)
+  if (!active || !state?.units[team].dead || dialog || !$('tactical').hidden || zone?.owner !== team) return
+  if (!canDeploy(zone, team)) {
+    toast('Terminal ' + id + ' is under capture')
     return
+  }
   setSound()
   sound('ui')
   send({ type: 'deploy', zone: id, death: state.units[team].deaths })
@@ -895,6 +893,11 @@ function update(m) {
         d = distance(u, me),
         pan = clamp(((u.x - me.x) * Math.cos(yaw) + (u.z - me.z) * Math.sin(yaw)) / (d || 1), -1, 1)
       sound(u.weapon === 1 ? 'sniper' : 'shot', f.id === team ? 1 : 0.46 / (1 + d * 0.11), pan)
+      if (f.burst || f.shove) {
+        const far = distance(f, me),
+          side = ((f.x - me.x) * Math.cos(yaw) + (f.z - me.z) * Math.sin(yaw)) / (far || 1)
+        sound(f.burst ? 'burst' : 'shove', 1 / (1 + far * 0.09), clamp(side, -1, 1))
+      }
       if (f.car !== undefined && f.id === team)
         $('hit').animate([{ opacity: 0.6 }, { opacity: 0 }], { duration: 190 })
       if (f.car !== undefined && (f.id === team || f.car === me.car))

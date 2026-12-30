@@ -1,10 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game } from '../game.js'
-import { joyride } from '../public/rules.js'
+import {
+  joyride,
+  loadout,
+  barrierBox,
+  attachments,
+  impact,
+  KNOCKBACK,
+  MARKER,
+  EXPLOSIVE,
+} from '../public/rules.js'
 import { at, local } from '../public/district.js'
 import {
   buildings,
+  mods,
   minX,
   minZ,
   maxX,
@@ -531,6 +541,67 @@ test('a capture on the last tick cancels the queued spawn even with another chec
   assert(!p.dead)
   assert(distance(p, zones[4]) < 3)
 })
+test('nobody returns to a terminal while a rival there holds the capture key', () => {
+  const g = arena(),
+    [p, q, mate] = g.units,
+    [a, b] = g.zones,
+    hold = (use) => {
+      g.input(1, { f: 0, s: 0, yaw: 0, pitch: 0, use })
+      ticks(g, 1)
+    }
+  const refused = () => {
+    choose(g, 'B')
+    return p.deploy === null
+  }
+  a.owner = b.owner = 0
+  p.dead = 3
+  Object.assign(q, atTerminal(b))
+  ticks(g, 1)
+  // Standing at the console is not a capture.
+  assert(!refused())
+  hold(true)
+  assert(b.siege)
+  assert.equal(p.deploy, null)
+  assert(refused())
+  // A defender in the ring stops the count, but the key is still down.
+  Object.assign(mate, atTerminal(b, -1), { dead: 0, cd: 99, rooted: 99 })
+  ticks(g, 1)
+  assert(b.contested && !b.progress)
+  assert(refused())
+  mate.dead = 999
+  choose(g, 'A')
+  assert.equal(p.deploy, 'A')
+  hold(false)
+  assert(!refused())
+  // A pick made earlier is dropped if the capture starts on the tick the countdown ends.
+  p.dead = 0.02
+  hold(true)
+  assert(p.dead && p.deploy === null)
+  hold(false)
+  choose(g, 'B')
+  ticks(g, 1)
+  assert(!p.dead && distance(p, b) < 3)
+})
+test('teammates return at the closest terminal that is not being captured, or wait for one', () => {
+  const g = arena(),
+    [, q, mate] = g.units,
+    [a, b] = g.zones,
+    fall = () => Object.assign(mate, { x: b.x, z: b.z, dead: 0.01 }),
+    hold = (use) => g.input(1, { f: 0, s: 0, yaw: 0, pitch: 0, use })
+  a.owner = b.owner = 0
+  Object.assign(q, atTerminal(b))
+  hold(true)
+  fall()
+  ticks(g, 1)
+  assert(!mate.dead && distance(mate, a) < 3)
+  a.owner = -1
+  fall()
+  ticks(g, 60)
+  assert(mate.dead)
+  hold(false)
+  ticks(g, 1)
+  assert(!mate.dead && distance(mate, b) < 3)
+})
 test('computer-controlled commanders and teammates can still return without input', () => {
   const g = arena(),
     p = g.units[1],
@@ -811,4 +882,122 @@ test('carts stop at walls and other carts, stay out of buildings, and never get 
     assert(out, 'wedged at ' + c.x.toFixed(1) + ', ' + c.z.toFixed(1))
     Object.assign(c, pose)
   }
+})
+// Fire one round down the exercise lane at a rival's chest, eight metres out.
+function duel(mod, setup = () => {}) {
+  const g = arena(),
+    [p, q] = g.units
+  Object.assign(p, lane(), { yaw: Math.PI / 2, pitch: -0.06, mod })
+  Object.assign(q, lane(8))
+  p.input.aim = true
+  setup(g, q)
+  g.shoot(p)
+  return { g, q, shot: g.fx.find((f) => f.type === 'shot') }
+}
+test('every attachment can be equipped and anything else falls back to the default', () => {
+  assert.equal(attachments.length, mods.length)
+  for (const i of mods.keys()) assert.equal(loadout({ mod: i }).mod, i)
+  for (const mod of [-1, mods.length, 1.5, '3', null, 'length'])
+    assert.equal(loadout({ mod }).mod, loadout().mod)
+})
+test('knockback rounds shove a rival along the shot, unless cover, a cart or spawn protection holds them', () => {
+  const slide = (mod, setup) => {
+    const { g, q, shot } = duel(mod, setup),
+      { x, z } = q
+    ticks(g, 45)
+    assert(Math.abs(q.z - z) < 0.05)
+    return [q.x - x, !!shot.shove]
+  }
+  assert.deepEqual(slide(0), [0, false])
+  const [rifle, shoved] = slide(KNOCKBACK)
+  assert(shoved && rifle > 0.6 && rifle < 1.1)
+  // Heavier rounds push harder.
+  assert(slide(KNOCKBACK, (g) => (g.units[0].weapon = 1))[0] > rifle * 2)
+  assert.deepEqual(
+    slide(KNOCKBACK, (g, q) => (q.shield = 2)),
+    [0, false],
+  )
+  const [pinned] = slide(KNOCKBACK, (g) => {
+    const wall = { id: 1, kind: 12, ...lane(8.9), y: 0.1, axis: true, active: true, time: 9 }
+    g.items.push(wall)
+    g.walls = [barrierBox(wall)]
+  })
+  assert(pinned < 0.25)
+  const rider = duel(KNOCKBACK, (g, q) => {
+    Object.assign(g.cars[0], lane(8), { yaw: 0 })
+    g.board(q, g.cars[0])
+    Object.assign(g.units[0], cartPoint(g.cars[0], -8, joyride.seats[0].z), { pitch: 0 })
+  })
+  assert(rider.q.hp < 100 && !rider.shot.shove)
+  assert.equal(rider.q.pushX, 0)
+})
+test('marker rounds show a rival to the shooter for five seconds, only on a hit', () => {
+  const { g } = duel(MARKER),
+    seen = (t) => g.state(t).units[1].reveal
+  assert.equal(seen(0), impact.mark)
+  assert.equal(seen(1), 0)
+  ticks(g, 149)
+  assert(seen(0) > 0)
+  ticks(g, 1)
+  assert.equal(seen(0), 0)
+  const mark = (mod, setup) => duel(mod, setup).q.reveal
+  assert.equal(mark(0), 0)
+  assert.equal(
+    mark(MARKER, (g, q) => Object.assign(q, lane(8, 3))),
+    0,
+  )
+  // A longer mark is never cut short.
+  assert.equal(
+    mark(MARKER, (g, q) => (q.reveal = 9)),
+    9,
+  )
+})
+test('explosive rounds hit slightly harder and splash rivals close to the impact', () => {
+  const hurt = (mod, weapon) => 100 - duel(mod, (g) => (g.units[0].weapon = weapon)).q.hp
+  for (const weapon of [0, 1, 2]) {
+    const gain = hurt(EXPLOSIVE, weapon) / hurt(0, weapon)
+    assert(gain > 1.08 && gain < 1.2)
+  }
+  const crowd = (mod, setup = () => {}) => {
+    const { g } = duel(mod, (g, q) => {
+      for (const [id, x] of [
+        [2, 9],
+        [6, 9],
+        [7, 11.5],
+      ])
+        Object.assign(g.units[id], lane(x, 0.8), { dead: 0, hp: 85 })
+      setup(g, q)
+    })
+    return [2, 6, 7].map((id) => 85 - g.units[id].hp)
+  }
+  const [friend, near, far] = crowd(EXPLOSIVE)
+  assert(near > 0 && near <= 4)
+  assert.deepEqual([friend, far], [0, 0])
+  assert.deepEqual(crowd(0), [0, 0, 0])
+  // Spawn protection and a shield bubble both stop the splash.
+  assert.equal(crowd(EXPLOSIVE, (g) => (g.units[6].shield = 2))[1], 0)
+  const bubble = { id: 1, kind: 4, ...lane(12.9, 0.8), y: 0, active: true, time: 9 }
+  assert.equal(crowd(EXPLOSIVE, (g) => g.items.push(bubble))[1], 0)
+  // A round that reaches nothing never goes off.
+  assert(!duel(EXPLOSIVE, (g) => (g.units[0].pitch = 1.2)).shot.burst)
+})
+test('a blast on a wall reaches rivals on that side of it and nobody behind it', () => {
+  const g = arena(),
+    [p, q] = g.units,
+    { entry } = buildings.find((b) => b.plan?.stairs),
+    side = entry.width * 0.5 + 0.85,
+    put = (u, x, z) => {
+      const [wx, wz] = at(entry, x, z)
+      Object.assign(u, { x: wx, z: wz, dead: 0, yaw: -entry.yaw })
+    }
+  put(p, side, 4)
+  put(q, side, -1)
+  put(g.units[6], side + 1, 0.9)
+  Object.assign(p, { mod: EXPLOSIVE, weapon: 1 })
+  p.input.aim = true
+  g.shoot(p)
+  const { x, z, burst } = g.fx.find((f) => f.type === 'shot')
+  assert(burst && distance({ x, z }, q) < impact.reach)
+  assert.equal(q.hp, 100)
+  assert(g.units[6].hp < 85)
 })

@@ -26,7 +26,19 @@ export const roles = [
   'Sniper · Watches long lanes and holds back',
   'Pistol · Closes distance and moves faster',
 ]
-export const attachments = ['Tighter moving shots', 'Tracks through smoke', 'Steadier follow-up shots']
+export const attachments = [
+  'Tighter moving shots',
+  'Tracks through smoke',
+  'Steadier follow-up shots',
+  'Hits knock rivals back',
+  'Hits mark rivals for 5s',
+  'Mini blasts · Extra damage',
+]
+// The last three act where a round lands. Shove and blast scale with the weapon's damage.
+export const KNOCKBACK = 3,
+  MARKER = 4,
+  EXPLOSIVE = 5
+export const impact = { shove: 0.1, mark: 5, blast: 0.12, reach: 2.2 }
 export const gadget = [
   ['Smoke', 18, 'Conceals movement for 11s', '#c4cbd1'],
   ['Flash', 16, 'Blinds players facing the burst', '#fff4bc'],
@@ -53,7 +65,7 @@ export const defaultSquad = [
 export function armament(k, def = { weapon: 0, mod: 0 }) {
   return {
     weapon: [0, 1, 2].includes(k?.weapon) ? k.weapon : def.weapon,
-    mod: [0, 1, 2].includes(k?.mod) ? k.mod : def.mod,
+    mod: Number.isInteger(k?.mod) && k.mod in attachments ? k.mod : def.mod,
   }
 }
 export function loadout(k) {
@@ -68,6 +80,8 @@ export function loadout(k) {
 export function roster(k) {
   return defaultSquad.map((d, i) => armament(k?.[i], d))
 }
+// A team can return at any terminal it owns, unless an opponent there is holding the capture key.
+export const canDeploy = (zone, team) => zone.owner === team && !zone.siege
 export const fields = { 4: 5.6, 5: 18, 6: 6, 7: 6, 11: 6.5, 14: 14 }
 export function barrierBox(s) {
   const w = s.axis ? 0.22 : 2.15,
