@@ -1,5 +1,5 @@
 import { icon, weaponIcon } from './icons.js'
-import { gadget, REDEPLOY } from './rules.js'
+import { callsigns, gadget, joyride, REDEPLOY } from './rules.js'
 import { kits, mods, teams, zones, X, Z } from './world.js'
 import { mapDraw } from './map.js'
 
@@ -54,7 +54,7 @@ export function hudBar(me, info) {
     buildBar(me, info)
     signature = key
   }
-  const driving = me.car >= 0
+  const driving = me.seat === 0
   const bar = get('belt'),
     kit = get('equipment'),
     hp = get('vitals'),
@@ -71,7 +71,7 @@ export function hudBar(me, info) {
   text(
     ammo.querySelector('small'),
     driving
-      ? 'Rover · Space to brake'
+      ? 'Joyride · Space to brake'
       : info.reload
         ? 'Reloading'
         : kits[w].name + '  /  ' + mods[info.mod] + '  ·  V Aim',
@@ -90,10 +90,49 @@ export function hudBar(me, info) {
     } else {
       const left = Math.max(info.cool[i - 3], info.jam)
       slot.classList.toggle('cooling', left > 0)
+      slot.classList.toggle('stowed', me.car >= 0) // Gadgets need both feet on the ground.
       text(slot.querySelector('b'), left > 0 ? Math.ceil(left) + 's' : '')
       meter(slot, 1 - left / gadget[info.gear[i - 3]].cd)
     }
   }
+}
+
+// Joyride seen from above, nose up, with one marker per seat.
+const cart = get('cart')
+const spots = [
+  [20, 43],
+  [40, 43],
+  [21, 69],
+  [39, 95],
+]
+cart.innerHTML = `<svg viewBox="0 0 60 122" aria-hidden="true">
+    <path class="tires" d="M6 17h7v17H6z M47 17h7v17h-7z M6 86h7v17H6z M47 86h7v17h-7z"/>
+    <path class="shell" d="M17 9q13-7 26 0l5 13v84q0 8-8 8H20q-8 0-8-8V22z"/>
+    <path class="lines" d="M14 30q16-7 32 0 M15 56h30 M15 82h30 M15 108h30"/>
+    ${spots.map(([x, y]) => `<g transform="translate(${x} ${y})"><circle r="7.6"/><text y="3.4"></text></g>`).join('')}
+  </svg>
+  <div><small></small><strong></strong><aside></aside><p></p></div>`
+const marks = [...cart.querySelectorAll('g')],
+  hint = (key, label) => `<span><kbd>${key}</kbd> ${label}</span>`
+let hints = ''
+export function cartPanel(s, team) {
+  const me = s.units[team],
+    c = s.cars[me.car]
+  cart.hidden = !c
+  if (!c) return
+  cart.style.setProperty('--team', colors[team])
+  cart.classList.toggle('low', c.hp <= joyride.burn)
+  meter(cart, c.hp / joyride.hp)
+  text(cart.querySelector('small'), 'Joyride ' + joyride.numbers[c.id])
+  text(cart.querySelector('strong'), Math.ceil((100 * c.hp) / joyride.hp) + '%')
+  marks.forEach((g, i) => {
+    const u = s.units[c.seats[i]]
+    g.setAttribute('class', !u ? '' : u.id === team ? 'you' : 'mate')
+    text(g.lastChild, !u ? '' : u.id === team ? '★' : callsigns[u.slot][0])
+  })
+  const free = c.seats.includes(-1) && s.units.some((u) => u.team === team && u.car < 0 && !u.dead)
+  const next = hint('X', 'Switch seat') + hint('E', 'Hop out') + (free ? hint('G', 'Call squad') : '')
+  if (next !== hints) cart.querySelector('p').innerHTML = hints = next
 }
 
 const panel = get('deployment')

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0c0d10">
+<title>Crimson Front — 5v5 Territory Control</title>
+<meta name="description" content="Lead four AI teammates in Crimson Front, a tactical FPS on a reimagined University of Alabama campus. Play a practice round in your desktop browser.">
+<link rel="icon" href="/public/mark.svg">
+<link rel="preload" as="image" href="media/key-art.jpg">
+<link rel="preload" as="font" type="font/woff2" href="anton.woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script type="module" src="site.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+<defs>
+<symbol id="keyboard" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="2"/><path d="M5 9h.1M8.5 9h.1M12 9h.1M15.5 9h.1M19 9h.1M5 12h.1M8.5 12h.1M12 12h.1M15.5 12h.1M19 12h.1M8 15.5h8"/></symbol>
+<symbol id="cross" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1" fill="currentColor"/></symbol>
+<symbol id="movie" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M10 8.2v7.6l6-3.8Z" stroke="none" fill="currentColor"/></symbol>
+<symbol id="squad" viewBox="0 0 32 32"><circle cx="16" cy="10.5" r="4.5"/><path d="M7 27v-2c0-4 3-6.5 9-6.5s9 2.5 9 6.5v2ZM7 14.3a3.5 3.5 0 1 1 .7-6.9M25 14.3a3.5 3.5 0 1 0-.7-6.9M7 17.5c-4 .5-5.5 3-5.5 6H4m21-6c4 .5 5.5 3 5.5 6H28"/></symbol>
+<symbol id="flag" viewBox="0 0 32 32"><path d="M6 29V4m0 2c10-6 11 6 21 0v13c-10 6-11-6-21 0"/></symbol>
+<symbol id="clock" viewBox="0 0 32 32"><circle cx="16" cy="18" r="11"/><path d="M16 18v-6m-3-9h6m-3 0v4m8 3 3-3"/><circle cx="16" cy="18" r="1" fill="currentColor"/></symbol>
+<symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 5.5-8 12-8 12s-8-6.5-8-12a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.9"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+</defs>
+</svg>
+
+<header>
+<div class="wrap mast">
+<a class="brand" href="#overview"><img alt="" src="public/mark.svg"><span>Crimson Front</span></a>
+<nav aria-label="Main" id="nav">
+<a href="#overview" aria-current="location">Overview</a>
+<a href="#gameplay">Gameplay</a>
+<a href="#gallery">Gallery</a>
+<a href="#multiplayer">Multiplayer</a>
+</nav>
+<button class="keys" data-open="controls"><svg><use href="#keyboard"/></svg>Controls</button>
+<button class="menu" aria-label="Menu" aria-controls="nav" aria-expanded="false"><span></span><span></span><span></span></button>
+</div>
+</header>
+<main>
+<section class="hero" id="overview" aria-labelledby="title">
+<div class="scene"></div>
+<div class="wrap stage">
+<div class="headline">
+<div class="tag">Tactical FPS <i></i> Territory Control</div>
+<h1 id="title">Crimson <em>Front</em></h1>
+<p>Lead your squad in a fight for control of a reimagined University of Alabama campus.</p>
+<div class="actions">
+<a class="btn primary" href="play.html?start" data-play><svg><use href="#cross"/></svg> Play now</a>
+<button class="btn outline" data-open="preview"><svg><use href="#movie"/></svg> Watch preview</button>
+</div>
+</div>
+<div class="specs">
+<div><svg><use href="#squad"/></svg>5v5 <span>Squads</span></div>
+<div><svg><use href="#flag"/></svg>5 <span>Terminals</span></div>
+<div><svg><use href="#clock"/></svg>7 <span>Minute rounds</span></div>
+<div class="location"><svg><use href="#pin"/></svg>Tuscaloosa, AL</div>
+</div>
+</div>
+</section>
+
+<section id="gameplay" class="wrap block">
+<div class="tag">Gameplay</div>
+<h2>How to play</h2>
+<div class="guide">
+<div id="topics">
+<details open name="guide" data-shot="loadout-bar" data-caption="Shield bubble at the Strip terminal">
+<summary>Capture a terminal</summary>
+<p>Stand in the ring and hold <kbd>E</kbd> for eight uninterrupted seconds. Each terminal scores one point per second. Reach 600 points or lead when time runs out to win.</p>
+</details>
+<details name="guide" data-shot="teammates" data-caption="Squad selection and teammate loadouts">
+<summary>Command your squad</summary>
+<p>Equip Atlas, Echo, Nova and Scout before the match. Press <kbd>M</kbd> to give orders to one teammate or all four. Send them to a position, assign a terminal or call everyone back with <kbd>G</kbd>.</p>
+</details>
+<details name="guide" data-shot="loadout" data-caption="The commander’s loadout">
+<summary>Choose your gear</summary>
+<p>Pick two throwables and one trap. Try a shockwave, a shield bubble and a barrier. At a friendly terminal, <kbd>L</kbd> opens your loadout and <kbd>B</kbd> refills ammo once every 30 seconds.</p>
+</details>
+<details name="guide" data-shot="redeploy" data-caption="Choosing an owned terminal on the deployment map">
+<summary>Get back in the match</summary>
+<p>Choose any terminal your squad owns to respawn. Each return adds a spare magazine for every weapon. Lose all five terminals and you’ll have to wait for a teammate to retake one.</p>
+</details>
+</div>
+<button class="shot guideShot" aria-label="Enlarge gameplay screenshot"><img loading="lazy" src="media/loadout-bar.jpg" alt="Shield bubble at the Strip terminal"><svg><use href="#expand"/></svg></button>
+</div>
+</section>
+
+<section id="gallery" class="block">
+<div class="wrap">
+<div class="tag">In-game gallery</div>
+<h2>Across campus</h2>
+<div class="gallery">
+<button class="shot"><img src="media/stadium.jpg" loading="lazy" alt="Bryant-Denny Stadium"><span>Stadium</span><svg><use href="#expand"/></svg></button>
+<button class="shot"><img src="media/lounge.jpg" loading="lazy" alt="Inside the campus lounge"><span>Lounge</span><svg><use href="#expand"/></svg></button>
+<button class="shot"><img src="media/loadout-bar.jpg" loading="lazy" alt="The Strip at golden hour"><span>The Strip</span><svg><use href="#expand"/></svg></button>
+</div>
+</div>
+</section>
+
+<section id="multiplayer" class="wrap block multi">
+<div>
+<div class="tag">Local multiplayer</div>
+<h2>Play head-to-head</h2>
+<p>Two players on the same network each lead four AI teammates. For a solo round, practice against the computer right here in your desktop browser.</p>
+<a class="btn primary" href="play.html" data-play><svg><use href="#cross"/></svg> Practice vs AI</a>
+</div>
+<div class="connect">
+<h3>Host a match</h3>
+<p>In the game project folder, run <code>npm ci</code> once with Node.js 22 or newer, then <code>npm start</code>. <a href="http://localhost:3000" target="_blank" rel="noopener noreferrer">Open your local game</a>, choose <strong>Host match</strong> and share the lobby link.</p>
+<h3>Join a friend</h3>
+<p>Open the host’s link on a second computer and choose <strong>Join match</strong>. The link fills in the room code for you.</p>
+</div>
+</section>
+</main>
+<footer><div class="wrap"><a href="#overview" class="brand"><img src="public/mark.svg" alt="Crimson Front"></a><p>Independent game with a fictionalized campus. No university affiliation.</p><button data-open="controls" class="keys"><svg><use href="#keyboard"/></svg>Controls</button></div></footer>
+
+<dialog id="preview" class="media" aria-labelledby="clipTitle">
+<div class="bar"><h3 id="clipTitle">Campus preview</h3><button aria-label="Close" data-close><svg><use href="#close"/></svg></button></div>
+<video controls playsinline muted preload="none" src="media/campus.mp4" aria-label="A silent 12-second in-engine preview of the campus at golden hour"></video>
+</dialog>
+<dialog id="viewer" class="media" aria-labelledby="caption">
+<div class="bar"><h3 id="caption"></h3><button aria-label="Close" data-close><svg><use href="#close"/></svg></button></div>
+<img alt="">
+</dialog>
+<dialog id="controls" aria-labelledby="keysTitle">
+<div class="bar"><h3 id="keysTitle">Controls</h3><button aria-label="Close" data-close><svg><use href="#close"/></svg></button></div>
+<div class="table">
+<dl>
+<div><dt>Move</dt><dd>W A S D</dd></div><div><dt>Look / fire</dt><dd>Mouse / click</dd></div>
+<div><dt>Toggle aim</dt><dd>V</dd></div><div><dt>Rifle / sniper / pistol</dt><dd>1 / 2 / 3</dd></div>
+<div><dt>Reload</dt><dd>R</dd></div><div><dt>Sprint / crouch</dt><dd>Shift / C</dd></div>
+<div><dt>Jump / brake</dt><dd>Space</dd></div><div><dt>Enter / exit rover</dt><dd>E</dd></div>
+</dl>
+<dl>
+<div><dt>Throwables / trap</dt><dd>Q F / Z</dd></div><div><dt>Capture terminal</dt><dd>Hold E · 8s</dd></div>
+<div><dt>Ammo / loadout</dt><dd>B / L</dd></div><div><dt>Pick respawn</dt><dd>A – E</dd></div>
+<div><dt>Squad orders</dt><dd>M</dd></div><div><dt>Regroup</dt><dd>G</dd></div>
+<div><dt>Scoreboard</dt><dd>Tab</dd></div><div><dt>Match menu</dt><dd>Esc / P</dd></div>
+</dl>
+</div>
+</dialog>
+<dialog id="desktop" aria-labelledby="deskTitle">
+<div class="bar"><h3 id="deskTitle">Desktop play</h3><button aria-label="Close" data-close><svg><use href="#close"/></svg></button></div>
+<div class="notice"><p>For practice, open this site on a computer with a keyboard, mouse or trackpad, and WebGL 2.</p><button class="btn outline" data-open="preview"><svg><use href="#movie"/></svg>Watch preview</button></div>
+</dialog>
+</body>
+</html>

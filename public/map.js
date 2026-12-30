@@ -94,10 +94,20 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
     text(150, -98, '↑ N', '#fff', 4)
   }
   spawns.forEach((p, t) => text(p.x, p.z - 6, 'HQ', ink(t), 4))
-  for (const p of s?.cars || carPads.map(([x, z]) => ({ x, z, driver: -1 }))) {
-    if (p.driver !== -1) continue
-    g.fillStyle = '#f6c674'
-    g.fillRect(p.x - 2, p.z - 1.15, 4, 2.3)
+  // Free Joyrides are gold and your own team's are white. Rivals' carts stay off the map.
+  for (const p of s?.cars || carPads.map(([x, z, yaw]) => ({ x, z, yaw, seats: [] }))) {
+    const rider = s?.units[p.seats.find((id) => id >= 0)]
+    if (p.wreck || (rider && rider.team !== team)) continue
+    g.save()
+    g.translate(p.x, p.z)
+    g.rotate(p.yaw)
+    g.fillStyle = rider ? '#f4f7fb' : '#f6c674'
+    g.beginPath()
+    g.roundRect(-1.3, -2.5, 2.6, 5, 0.9)
+    g.fill()
+    g.fillStyle = '#0d1720'
+    g.fillRect(-0.95, -1.35, 1.9, 0.55)
+    g.restore()
   }
   for (const p of s?.zones || zones) {
     const c = ink(p.owner)

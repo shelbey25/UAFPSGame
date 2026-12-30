@@ -5,6 +5,22 @@ export const HOLD = 8,
   REDEPLOY = 4,
   REACH = 3.2
 export const starterAmmo = [150, 25, 84]
+// Joyride carts. Seats are metres right (x) and ahead (z) of the chassis center. Seat 0 has the wheel.
+export const joyride = {
+  hp: 500,
+  burn: 125, // At a quarter health the cart catches fire and burns down on its own.
+  fuse: 5,
+  wreck: 20, // Seconds before a fresh cart replaces a wreck at its pad.
+  fade: 1.5, // The wreck crumbles away over the last of them.
+  eye: 1.63,
+  numbers: [35, 12, 7, 21, 48, 64],
+  seats: [
+    { name: 'Driver', x: -0.36, z: 0.4 },
+    { name: 'Shotgun', x: 0.36, z: 0.4 },
+    { name: 'Middle row', x: -0.34, z: -0.62 },
+    { name: 'Back row', x: 0.34, z: -1.64 },
+  ],
+}
 export const roles = [
   'Rifle · Presses objectives at medium range',
   'Sniper · Watches long lanes and holds back',

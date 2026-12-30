@@ -1,0 +1,60 @@
+export const callsigns = ['Atlas', 'Echo', 'Nova', 'Scout']
+export const SQUAD = callsigns.length
+export const HOLD = 8,
+  SUPPLY = 30,
+  REDEPLOY = 4,
+  REACH = 3.2
+export const starterAmmo = [150, 25, 84]
+export const roles = [
+  'Rifle · Presses objectives at medium range',
+  'Sniper · Watches long lanes and holds back',
+  'Pistol · Closes distance and moves faster',
+]
+export const attachments = ['Tighter moving shots', 'Tracks through smoke', 'Steadier follow-up shots']
+export const gadget = [
+  ['Smoke', 18, 'Conceals movement for 11s', '#c4cbd1'],
+  ['Flash', 16, 'Blinds players facing the burst', '#fff4bc'],
+  ['Shockwave', 19, 'Launches nearby players, including you', '#b790ff'],
+  ['Proximity mine', 26, 'Arms on landing and bursts near rivals', '#ff794d'],
+  ['Shield bubble', 28, 'Blocks shots both ways for 10s', '#6cd9ff'],
+  ['Pulse scan', 22, 'Marks nearby rivals on your map for 8s', '#ee99ff'],
+  ['Med mist', 24, 'Restores nearby allies for 9s', '#69ffc1'],
+  ['Stasis', 21, 'Slows rivals inside for 8s', '#8ab4ff'],
+  ['EMP', 23, 'Disables enemy devices and gear for 7s', '#ffda73'],
+  ['Frag', 20, 'Area damage with distance falloff', '#fc5e5e'],
+  ['Spikes', 40, 'Damages and slows the first rival', '#ffc780'],
+  ['Poison gas', 46, 'Releases a gas cloud for 8s', '#b4ed65'],
+  ['Barrier', 48, 'Deploys solid cover for 28s', '#77caff'],
+  ['Snare', 38, 'Roots one rival briefly', '#c69bff'],
+  ['Alarm', 36, 'Marks nearby rivals for 12s', '#ff89ba'],
+].map(([name, cd, desc, color], id) => ({ name, cd, desc, color, id, trap: id >= 10 }))
+export const defaultSquad = [
+  { weapon: 0, mod: 0 },
+  { weapon: 1, mod: 2 },
+  { weapon: 2, mod: 0 },
+  { weapon: 0, mod: 1 },
+]
+export function armament(k, def = { weapon: 0, mod: 0 }) {
+  return {
+    weapon: [0, 1, 2].includes(k?.weapon) ? k.weapon : def.weapon,
+    mod: [0, 1, 2].includes(k?.mod) ? k.mod : def.mod,
+  }
+}
+export function loadout(k) {
+  const g = k?.gear
+  const valid =
+    Array.isArray(g) &&
+    g.length === 3 &&
+    g.every((id, i) => Number.isInteger(id) && gadget[id]?.trap === (i === 2)) &&
+    g[0] !== g[1]
+  return { ...armament(k), gear: valid ? [...g] : [0, 1, 10] }
+}
+export function roster(k) {
+  return defaultSquad.map((d, i) => armament(k?.[i], d))
+}
+export const fields = { 4: 5.6, 5: 18, 6: 6, 7: 6, 11: 6.5, 14: 14 }
+export function barrierBox(s) {
+  const w = s.axis ? 0.22 : 2.15,
+    d = s.axis ? 2.15 : 0.22
+  return { l: s.x - w, r: s.x + w, t: s.z - d, b: s.z + d, h: 2.5 }
+}

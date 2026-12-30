@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game } from '../game.js'
+import { joyride } from '../public/rules.js'
 import {
   buildings,
   stepFoot,
@@ -10,7 +11,10 @@ import {
   free,
   zones,
   distance,
-  carCover,
+  carHit,
+  cartFits,
+  cartPoint,
+  cartsTouch,
   separateCars,
 } from '../public/world.js'
 
@@ -44,7 +48,7 @@ test('both commanders and eight units spawn on open ground', () => {
     assert(!free(z.x, z.z))
     assert(free(z.x + 1.6, z.z))
   }
-  for (const [x, z] of carPads) assert(free(x, z, 1.9))
+  for (const [x, z, yaw] of carPads) assert(free(x, z, 1.9) && cartFits(x, z, yaw))
 })
 const input = (g, use) => g.input(0, { f: 0, s: 0, yaw: 0, pitch: 0, use })
 test('a terminal requires one continuous eight-second hold and scoring persists until capture', () => {
@@ -162,7 +166,7 @@ test('smoke, flashes, spikes and gas use only equipped devices', () => {
     assert.equal(g.items.length, 0)
   }
 })
-test('a rover can be entered, driven, braked and exited', () => {
+test('a Joyride can be entered, driven, braked and exited', () => {
   const g = arena(),
     p = g.units[0]
   g.command(0, { type: 'car' })
@@ -176,7 +180,7 @@ test('a rover can be entered, driven, braked and exited', () => {
   assert(p.speed < 1)
   g.command(0, { type: 'car' })
   assert.equal(p.car, -1)
-  assert.equal(g.cars[0].driver, -1)
+  assert.equal(g.cars[0].seats[0], -1)
   assert(free(p.x, p.z))
 })
 test('individual teammates follow commands, visit queued stops and regroup', () => {
@@ -203,16 +207,19 @@ test('individual teammates follow commands, visit queued stops and regroup', () 
   ticks(g, 1900)
   assert(g.units.filter((p) => p.bot && p.team === 0 && distance(p, g.units[0]) < 10).length >= 3)
 })
-test('parked vehicles block movement and shots along both chassis axes', () => {
+test('parked carts block movement and low shots, while the open cabin lets shots through', () => {
   const g = arena(),
     car = g.cars[0]
   for (const yaw of [0, Math.PI / 2, 0.8]) {
     car.yaw = yaw
     const p = { x: car.x + 0.1, z: car.z, y: 0 }
     separateCars(p, g.cars)
-    assert(distance(p, car) > 1.47)
-    assert(carCover(g.cars, car.x - 6, 1.45, car.z, 1, 0, 0, 20) < 6)
-    assert.equal(carCover(g.cars, car.x - 6, 3, car.z, 1, 0, 0, 20), 20)
+    assert(distance(p, car) > 1.27)
+    const shot = (y) => carHit(g.cars, car.x - 6, y, car.z, 1, 0, 0, 20)
+    assert(shot(0.6).t < 6)
+    assert.equal(shot(0.6).car, car)
+    assert(shot(2.05).t < 6)
+    for (const y of [1.55, 3]) assert.deepEqual(shot(y), { t: 20, car: null })
   }
 })
 test('commanders respawn after four seconds and receive brief protection', () => {
@@ -506,4 +513,228 @@ test('teammates queued through a terminal can advance from a walkable spot besid
   assert.equal(g.terminal(u).id, 'A')
   g.tick()
   assert.deepEqual(g.orders[0][0].points, [{ x: zones[1].x, z: zones[1].z }])
+})
+
+// Joyride carts
+const press = (g, type, t = 0) => g.command(t, { type })
+const aboard = (g) => g.cars[0].seats
+function crew(n = 3) {
+  // The commander at the wheel of cart 0 with n teammates called over.
+  const g = arena()
+  for (let i = 0; i < n; i++) Object.assign(g.units[2 + i], { dead: 0, x: -136 + i, z: 15 })
+  press(g, 'car')
+  g.command(0, { type: 'order', group: 4, mode: 'follow' })
+  ticks(g, 60)
+  return g
+}
+test('a cart seats four: the squad climbs in on Follow, a fifth stays out and rivals are refused', () => {
+  const g = crew(4),
+    q = g.units[1]
+  assert.equal(aboard(g)[0], 0)
+  assert.equal(new Set(aboard(g)).size, 4)
+  assert(!aboard(g).includes(-1))
+  assert.equal(g.units.filter((u) => u.team === 0 && u.bot && u.car < 0).length, 1)
+  for (const u of g.units) if (u.car === 0) assert.equal(aboard(g)[u.seat], u.id)
+  const solo = crew(1)
+  Object.assign(solo.units[1], { x: solo.cars[0].x, z: solo.cars[0].z - 2 })
+  press(solo, 'car', 1)
+  assert.equal(solo.units[1].car, -1)
+  assert.equal(q.car, -1)
+})
+test('riders travel in their own seats and get out with the commander', () => {
+  const g = crew(3),
+    c = g.cars[0]
+  g.input(0, { f: 1, s: -0.06, yaw: 0, pitch: 0 })
+  ticks(g, 40)
+  assert(c.speed > 10)
+  assert(c.yaw < carPads[0][2])
+  for (const [seat, id] of c.seats.entries()) {
+    const { x, z } = joyride.seats[seat]
+    assert(distance(g.units[id], cartPoint(c, x, z)) < 0.001)
+  }
+  g.input(0, { f: 0, s: 0, jump: true, yaw: 0, pitch: 0 })
+  ticks(g, 40)
+  press(g, 'car')
+  ticks(g, 30)
+  assert.deepEqual(c.seats, [-1, -1, -1, -1])
+  for (const u of g.units) if (!u.dead) assert(free(u.x, u.z), 'unit ' + u.id)
+})
+test('switching seats cycles through all four, trades places with teammates and keeps someone at the wheel', () => {
+  const alone = arena()
+  press(alone, 'car')
+  for (const seat of [1, 2, 3, 0]) {
+    press(alone, 'seat')
+    ticks(alone, 1)
+    assert.equal(alone.units[0].seat, seat)
+    assert.deepEqual(
+      aboard(alone).map((id) => id === 0),
+      [0, 1, 2, 3].map((i) => i === seat),
+    )
+  }
+  const g = crew(3),
+    mate = aboard(g)[1]
+  press(g, 'seat')
+  ticks(g, 1)
+  assert.equal(g.units[0].seat, 1)
+  assert.equal(g.units[mate].seat, 0)
+  const pair = crew(1)
+  for (let i = 0; i < 2; i++) press(pair, 'seat')
+  ticks(pair, 1)
+  assert.equal(pair.units[0].seat, 2)
+  assert.equal(aboard(pair)[0], 2)
+})
+test('passengers can shoot, swap weapons and reload on the move but the driver cannot', () => {
+  const g = arena(),
+    p = g.units[0],
+    q = g.units[1]
+  press(g, 'car')
+  g.input(0, { f: 0, s: 0, yaw: p.yaw, pitch: 0, fire: true })
+  ticks(g, 20)
+  press(g, 'reload')
+  g.command(0, { type: 'weapon', id: 2 })
+  assert.deepEqual([p.ammo[0], p.weapon], [30, 0])
+  press(g, 'seat')
+  ticks(g, 12)
+  Object.assign(q, { x: p.x + 14, z: p.z })
+  g.input(0, { f: 0, s: 0, yaw: Math.PI / 2, pitch: 0, aim: true, fire: true })
+  g.cars[0].speed = 6
+  ticks(g, 12)
+  assert(p.ammo[0] < 30)
+  assert(q.hp < 100)
+  assert.equal(g.cars[0].hp, joyride.hp)
+  g.input(0, { f: 0, s: 0, yaw: Math.PI / 2, pitch: 0 })
+  press(g, 'reload')
+  assert(p.reload > 0)
+  g.command(0, { type: 'weapon', id: 2 })
+  assert.equal(p.weapon, 2)
+})
+test('teammates in passenger seats fire on rivals while the commander drives', () => {
+  const g = crew(3),
+    q = g.units[1],
+    c = g.cars[0]
+  Object.assign(q, { x: c.x + 20, z: c.z })
+  const before = c.seats.slice(1).map((id) => g.units[id].ammo[g.units[id].weapon])
+  ticks(g, 75)
+  assert(q.hp < 100 || q.dead)
+  assert(c.seats.slice(1).some((id, i) => g.units[id].ammo[g.units[id].weapon] < before[i]))
+})
+test('a teammate at the wheel drives a riding commander to an ordered spot and to open terminals', () => {
+  const g = crew(3),
+    c = g.cars[0]
+  press(g, 'seat')
+  let moved = 0
+  for (let i = 0; i < 900 && distance(c, zones[1]) > 9; i++) {
+    ticks(g, 1)
+    moved = Math.max(moved, c.speed)
+  }
+  assert(moved > 8)
+  assert(distance(c, zones[1]) < 9, 'stopped ' + distance(c, zones[1]).toFixed(1) + ' m from B')
+  assert.equal(g.units[0].car, 0)
+  g.command(0, { type: 'order', group: 4, x: zones[3].x, z: zones[3].z })
+  for (let i = 0; i < 1500 && distance(c, zones[3]) > 9; i++) ticks(g, 1)
+  assert(distance(c, zones[3]) < 9)
+  ticks(g, 60)
+  assert.equal(g.units[0].car, 0)
+  assert(c.seats[0] >= 2)
+  assert.deepEqual(c.seats.filter((id) => id >= 0).length, 2, 'the other riders hop out on arrival')
+})
+test('gunfire wears a cart down until it burns, explodes, and is replaced at its pad', () => {
+  const g = arena(),
+    p = g.units[0],
+    q = g.units[1],
+    c = g.cars[0]
+  press(g, 'car')
+  Object.assign(q, { x: c.x + 12, z: c.z, yaw: -Math.PI / 2, pitch: -0.09 })
+  const shots = []
+  while (c.hp > joyride.burn && shots.length < 60) {
+    Object.assign(q, { cd: 0, kick: 0, velocity: 0, ammo: [30, 5, 14] })
+    p.hp = 100
+    g.shoot(q)
+    shots.push(c.hp)
+  }
+  assert(shots.length > 10 && shots.length < 40, shots.length + ' shots')
+  assert.equal(c.wreck, 0)
+  c.hp = joyride.burn
+  p.hp = 100
+  q.x = -100
+  press(g, 'car')
+  assert.equal(p.car, -1)
+  press(g, 'car')
+  assert.equal(p.car, -1, 'a burning cart cannot be boarded')
+  p.x = -120
+  const fuse = joyride.fuse * 30
+  ticks(g, fuse - 20)
+  assert.equal(c.wreck, 0)
+  let boom
+  for (let i = 0; i < 40 && !boom; i++) {
+    g.tick()
+    boom = g.fx.find((f) => f.type === 'boom')
+    g.fx = []
+  }
+  assert.equal(boom.car, 0)
+  assert.equal(boom.by, 1)
+  assert(c.wreck > 0)
+  assert.equal(p.dead, 0)
+  press(g, 'car')
+  assert.equal(p.car, -1)
+  ticks(g, joyride.wreck * 30 + 2)
+  assert.deepEqual([c.hp, c.wreck, c.x, c.z], [joyride.hp, 0, carPads[0][0], carPads[0][1]])
+})
+test('an explosion takes the riders with it, hurts rivals nearby and sets off other carts', () => {
+  const g = crew(3),
+    q = g.units[1],
+    ally = g.units[5],
+    c = g.cars[0],
+    other = g.cars[2]
+  Object.assign(other, { x: c.x, z: c.z - 4 })
+  other.hp = 60
+  ally.dead = 0
+  ally.team = 0
+  Object.assign(ally, { x: c.x + 5, z: c.z, hp: 85 })
+  c.hp = 10
+  assert(g.dent(c, 50, q))
+  assert(g.units.filter((u) => u.team === 0).every((u) => u.dead || u === ally))
+  assert(ally.hp < 85)
+  assert(other.wreck > 0)
+  assert.equal(q.kills, 4)
+  assert.deepEqual(c.seats, [-1, -1, -1, -1])
+  assert.equal(g.dent(c, 50, q), false)
+})
+test('friendly fire never damages an occupied cart, and frags hurt enemy carts', () => {
+  const g = crew(1),
+    c = g.cars[0]
+  assert.equal(g.dent(c, 100, g.units[3]), false)
+  assert.equal(c.hp, joyride.hp)
+  g.items.push({ id: 9, owner: 1, kind: 9, x: c.x, y: 0.2, z: c.z - 2, vx: 0, vy: 0, vz: 0, time: 0.01 })
+  ticks(g, 2)
+  assert(c.hp < joyride.hp - 150)
+})
+test('carts stop at walls and other carts, stay out of buildings, and never get wedged', () => {
+  const g = arena(),
+    c = g.cars[0]
+  press(g, 'car')
+  g.units = g.units.slice(0, 2)
+  let seed = 7
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const go = (f, s, n) => {
+    g.input(0, { f, s, yaw: 0, pitch: 0 })
+    ticks(g, n)
+  }
+  for (let i = 0; i < 400; i++) {
+    go(rand() > 0.3 ? 1 : -1, rand() * 2 - 1, 12)
+    g.score = [0, 0]
+    g.elapsed = 1
+    assert(cartFits(c.x, c.z, c.yaw), 'clipped at ' + c.x.toFixed(1) + ', ' + c.z.toFixed(1))
+    assert(!g.cars.some((o) => o !== c && cartsTouch(o, c)))
+    if (i % 8) continue
+    // From a standstill anywhere it can reach, some direction always leads out.
+    const pose = { x: c.x, z: c.z, yaw: c.yaw, speed: 0 }
+    const out = [1, -1].some((f) => {
+      Object.assign(c, pose)
+      go(f, 0, 45)
+      return distance(c, pose) > 1
+    })
+    assert(out, 'wedged at ' + c.x.toFixed(1) + ', ' + c.z.toFixed(1))
+    Object.assign(c, pose)
+  }
 })

@@ -340,44 +340,85 @@ export function rayWall(x, y, z, dx, dy, dz, max, pad = 0, boxes = solids) {
   return dy < 0 ? Math.min(hit, -y / dy) : hit
 }
 
-// In rover space X runs across the axle and Z runs along the chassis.
-export function carCover(cars, x, y, z, dx, dy, dz, max) {
-  let hit = max
+// In cart space X runs across the axle and Z runs ahead along the chassis.
+export const CART = { w: 0.82, l: 2.2 }
+export function cartSpace(c, p) {
+  const a = Math.sin(c.yaw),
+    b = Math.cos(c.yaw),
+    u = p.x - c.x,
+    v = p.z - c.z
+  return { x: b * u + a * v, z: a * u - b * v }
+}
+export function cartPoint(c, x, z) {
+  const a = Math.sin(c.yaw),
+    b = Math.cos(c.yaw)
+  return { x: c.x + b * x + a * z, z: c.z + a * x - b * z }
+}
+// Solid panels only. Shots pass through the open cabin between the seats and the roof.
+const hull = [
+  [-0.76, 0.76, -2.16, 2.16, 0.2, 0.78],
+  [-0.7, 0.7, 1.22, 2.12, 0.78, 1.08],
+  [-0.68, 0.68, 0.02, 0.16, 0.78, 1.2],
+  [-0.68, 0.68, -1, -0.86, 0.78, 1.2],
+  [-0.68, 0.68, -2.02, -1.88, 0.78, 1.2],
+  [-0.8, 0.8, -2.2, 1.3, 1.99, 2.11],
+].map(([l, r, t, b, base, h]) => ({ l, r, t, b, base, h }))
+export function carHit(cars, x, y, z, dx, dy, dz, max) {
+  let t = dy < 0 ? Math.min(max, -y / dy) : max,
+    car = null
   for (const c of cars) {
-    if (c.driver >= 0) continue
     const a = Math.sin(c.yaw),
       b = Math.cos(c.yaw),
-      u = x - c.x,
-      v = z - c.z
-    const rx = b * u + a * v,
-      rz = a * u - b * v
-    const ix = 1 / (b * dx + a * dz || 1e-9),
-      iz = 1 / (a * dx - b * dz || 1e-9),
-      iy = 1 / (dy || 1e-9)
-    const t1 = (-1.1 - rx) * ix,
-      t2 = (1.1 - rx) * ix,
-      t3 = (-2 - rz) * iz,
-      t4 = (2 - rz) * iz
-    const t5 = (0.22 - y) * iy,
-      t6 = (2.16 - y) * iy
-    const near = Math.max(0, Math.min(t1, t2), Math.min(t3, t4), Math.min(t5, t6))
-    if (near <= Math.min(hit, Math.max(t1, t2), Math.max(t3, t4), Math.max(t5, t6))) hit = near
+      o = cartSpace(c, { x, z })
+    const near = rayWall(o.x, y, o.z, b * dx + a * dz, dy, a * dx - b * dz, t, 0, hull)
+    if (near >= t) continue
+    t = near
+    car = c
   }
-  return hit
+  return { t: car ? t : max, car }
+}
+// Separating-axis test for two rectangles, each with a center, half-size and heading. Exact sides let a
+// long, narrow cart slide along a wall instead of catching on it.
+function collide(p, q) {
+  const a = Math.abs(Math.sin(p.yaw - q.yaw)),
+    b = Math.abs(Math.cos(p.yaw - q.yaw))
+  return [
+    [p, q],
+    [q, p],
+  ].every(([m, n]) => {
+    const at = cartSpace(m, n)
+    return Math.abs(at.x) < m.w + b * n.w + a * n.l && Math.abs(at.z) < m.l + a * n.w + b * n.l
+  })
+}
+export const cartsTouch = (a, b) => distance(a, b) < 4.7 && collide({ ...a, ...CART }, { ...b, ...CART })
+// Carts drive through the stadium concourse but stay out of every other building.
+export function cartFits(x, z, yaw, extra = []) {
+  const cart = { x, z, yaw, ...CART }
+  const hits = (o) =>
+    overlaps(o, x, z, 2.35) &&
+    collide(cart, {
+      x: (o.l + o.r) / 2,
+      z: (o.t + o.b) / 2,
+      yaw: 0,
+      w: (o.r - o.l) / 2,
+      l: (o.b - o.t) / 2,
+    })
+  return (
+    Math.abs(x) + Math.abs(CART.l * Math.sin(yaw)) + Math.abs(CART.w * Math.cos(yaw)) < X &&
+    Math.abs(z) + Math.abs(CART.l * Math.cos(yaw)) + Math.abs(CART.w * Math.sin(yaw)) < Z &&
+    !extra.some(hits) &&
+    !solids.some((o) => hits(o) && (o.kind !== 'stadium' || o.plan.parts.some((b) => !b.base && hits(b))))
+  )
 }
 export function separateCars(p, cars, extra = []) {
   if (p.car >= 0 || p.y > 2.15) return
   for (const c of cars) {
-    const x = p.x - c.x,
-      z = p.z - c.z
-    if (x * x + z * z > 9) continue
-    const a = Math.sin(c.yaw),
-      b = Math.cos(c.yaw),
-      rx = b * x + a * z,
-      rz = a * x - b * z
-    const du = 1.49 - Math.abs(rx),
-      dv = 2.39 - Math.abs(rz)
+    const { x: rx, z: rz } = cartSpace(c, p)
+    const du = CART.w + 0.46 - Math.abs(rx),
+      dv = CART.l + 0.46 - Math.abs(rz)
     if (du <= 0 || dv <= 0) continue
+    const a = Math.sin(c.yaw),
+      b = Math.cos(c.yaw)
     const u = du < dv ? Math.sign(rx || 1) * (du + 0.003) : 0
     const v = du < dv ? 0 : Math.sign(rz || 1) * (dv + 0.003)
     move(p, b * u + a * v, a * u - b * v, 0.46, extra)

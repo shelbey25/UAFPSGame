@@ -43,6 +43,20 @@ On **Teammates**, select Atlas, Echo, Nova or Scout. Pick a weapon and attachmen
 
 Press **M** to select a teammate by marker or name, or choose **All four**. Click a destination to move and hold. Shift-click queues up to five stops. Choose **Attack** or **Defend** and click a terminal to assign that objective. **Hunt** pursues opponents, **Follow** regroups the selection, and **Auto** restores autonomous play. Orders are private to your team. The map runs in real time.
 
+## Ride a Joyride
+
+[Joyride golf carts](previews/joyride.png) are parked around campus and shown in gold on the map. Walk up to one and press **E** to get in, then press it again to hop out. Each cart seats four: the driver, a front passenger, the middle row and the back row. The first person aboard drives.
+
+- Press **X** to move to the next seat. If a teammate is already there, the two of you trade places.
+- Everyone except the driver can aim, fire and reload while riding. Gadgets stay stowed until you get out.
+- Press **G** to call your squad. The first three to reach you fill the empty seats and shoot from them.
+- If you move to a passenger seat, a teammate aboard takes the wheel. They follow the map orders you gave them, or head for the nearest terminal your team does not hold.
+- Hitting an opponent at more than 32 km/h hurts them.
+
+The panel above your ammo shows who is in each seat and how much damage the cart can still take. A cart starts with 500 health. When a rider is shot, the cart absorbs 44% of the damage. Smoke means it is in trouble. At a quarter health it catches fire and [explodes](previews/joyride-blast.png) within five seconds, so bail out. The blast kills everyone still aboard, injures the attacker's opponents within eight metres and can set off other carts. A new cart appears where the old one was first parked after 20 seconds.
+
+Teammates never damage a cart their own side is using. An empty cart belongs to nobody, so either team can take it or destroy it. AI opponents fire at riders but do not use carts themselves.
+
 ## Ammo and refitting
 
 Everyone drops their loaded and reserve ammunition on death. Walk over a gold ammo case to collect its rounds. Each pickup goes to the corresponding reserve. Press **B** at any friendly terminal to refill your magazines and reserves. A successful terminal refill starts a personal 30-second cooldown across all checkpoints. Teammates use finite ammunition, collect compatible drops and visit checkpoints when low.
@@ -51,36 +65,37 @@ Press **L** at a friendly terminal to change your own equipment and select **App
 
 ## Controls
 
-| Control                  | Action                                                                      |
-| ------------------------ | --------------------------------------------------------------------------- |
-| W A S D, mouse           | Move and look. Click the game to capture the pointer.                       |
-| Left click / V           | Fire / toggle aim. Holding right-click also works.                          |
-| Shift, C or Ctrl, Space  | Sprint, crouch, jump                                                        |
-| 1 / 2 / 3                | AR-28 rifle / SR-7 sniper / P-12 pistol                                     |
-| R                        | Reload. Reloading with rounds left is faster and retains a chambered round. |
-| Q / F                    | Use equipped throwables                                                     |
-| Z                        | Deploy equipped trap                                                        |
-| A–E while down           | Choose a friendly terminal to respawn                                       |
-| Hold E                   | Capture at a terminal for 8 seconds                                         |
-| B / L                    | Collect ammo / edit commander equipment at a friendly terminal              |
-| E                        | Enter or exit a nearby rover away from the terminal                         |
-| W S, A D, Space in rover | Accelerate and reverse, steer, brake                                        |
-| M / G                    | Command map / regroup all four teammates                                    |
-| Tab                      | Hold to see the scoreboard                                                  |
-| Esc or P                 | Match menu. Practice pauses. Multiplayer continues.                         |
+| Control                       | Action                                                                      |
+| ----------------------------- | --------------------------------------------------------------------------- |
+| W A S D, mouse                | Move and look. Click the game to capture the pointer.                       |
+| Left click / V                | Fire / toggle aim. Holding right-click also works.                          |
+| Shift, C or Ctrl, Space       | Sprint, crouch, jump                                                        |
+| 1 / 2 / 3                     | AR-28 rifle / SR-7 sniper / P-12 pistol                                     |
+| R                             | Reload. Reloading with rounds left is faster and retains a chambered round. |
+| Q / F                         | Use equipped throwables                                                     |
+| Z                             | Deploy equipped trap                                                        |
+| A–E while down                | Choose a friendly terminal to respawn                                       |
+| Hold E                        | Capture at a terminal for 8 seconds                                         |
+| B / L                         | Collect ammo / edit commander equipment at a friendly terminal              |
+| E                             | Get in or out of a nearby Joyride away from the terminal                    |
+| W S, A D, Space while driving | Accelerate and reverse, steer, brake                                        |
+| X in a Joyride                | Move to the next seat                                                       |
+| M / G                         | Command map / regroup all four teammates or call them aboard                |
+| Tab                           | Hold to see the scoreboard                                                  |
+| Esc or P                      | Match menu. Practice pauses. Multiplayer continues.                         |
 
 ## Graphics and performance
 
 The [loadout bar](previews/loadout-bar.png) shows loaded rounds and selection keys for all three weapons. The raised slot marks the active weapon. Gadget icons dim and show seconds left as they recharge. The right meter tracks the active magazine or reload progress.
 
-See the [lounge](previews/lounge.png), [stadium](previews/stadium.png), [shield bubble](previews/checkpoint.png), [loadout](previews/loadout.png) and [teammates](previews/teammates.png). The [earlier golden-hour preview](previews/golden-hour.mp4) uses scripted camera movement and predates the interiors and terminal update. Compare the same view of the Quad [before](previews/quad-before.png) and [after](previews/quad-golden-hour.png) the lighting and modeling update.
+See the [Joyride](previews/joyride.png), [lounge](previews/lounge.png), [stadium](previews/stadium.png), [shield bubble](previews/checkpoint.png), [loadout](previews/loadout.png) and [teammates](previews/teammates.png). The [earlier golden-hour preview](previews/golden-hour.mp4) uses scripted camera movement and predates the interiors and terminal update. Compare the same view of the Quad [before](previews/quad-before.png) and [after](previews/quad-golden-hour.png) the lighting and modeling update.
 
 Open **Settings** with the gear on the title screen or from the match menu. Changes are saved in this browser.
 
-- **Render scale** controls the internal resolution. Try 0.75 on slower GPUs. Hardware acceleration makes a large difference. The first session loads about 20 MB of local surface maps and sky data.
+- **Render scale** controls the internal resolution. Try 0.75 on slower GPUs. Hardware acceleration makes a large difference. The first session loads about 18 MB of local surface maps and sky data.
 - **Volumetric haze** sets the density of the sunlit fog. The default is 1. Lower it toward 0.45 to improve visibility in the distance.
 - **Motion blur** affects camera movement. Set it to 0 to switch it off. Aiming disables blur automatically. The weapon and HUD stay sharp.
-- **Lens flare & chromatic aberration** toggles the lens effects. **Reduce flash brightness** dims the flash overlay, fire particles and burst lighting.
+- **Lens flare & chromatic aberration** toggles the lens effects. **Reduce flash brightness** dims the flash overlay, fire particles and burst lighting. It also softens camera shake and removes the shockwave distortion when a cart explodes.
 
 ## The arena
 
@@ -92,11 +107,12 @@ The layout draws on [UA's campus map collection](https://alabamamaps.ua.edu/cont
 
 - `npm test` runs the simulation tests. With the server running, `npm run test:live` opens three loopback clients to test room membership, order privacy, movement synchronization, disconnects, and practice isolation.
 - `server.js` serves the game and runs a 30 Hz authoritative simulation. Clients send input and receive snapshots at 15 Hz during play.
-- `game.js` owns combat, objectives, inventory and vehicles. `equipment.js` simulates gadgets using parameters in `public/rules.js`. `navigation.js` caches shared route fields. `public/world.js` defines the campus and collision geometry used by server and client.
-- `public/interiors.js` defines the floor plans shared by physics, navigation, the map and the renderer. `public/furnish.js` builds the furnishings and controls the nearest interior lights. `public/campus.js`, `grove.js` and `models.js` build the landmarks, vegetation, vehicles, operators and first-person equipment. Instancing, distance culling and two character detail levels keep the scene manageable.
-- `public/materials.js` layers large-scale weathering over tiled PBR textures. A low directional light lines up with the HDR sky. A cached 4096 × 2048 shadow map handles fixed objects and a separate 1024 × 1024 map follows nearby moving objects.
+- `game.js` owns combat, objectives, inventory and vehicles. `equipment.js` simulates gadgets using parameters in `public/rules.js`. `navigation.js` caches shared route fields, with a wider graph that keeps carts on the streets. `public/world.js` defines the campus and collision geometry used by server and client.
+- `public/interiors.js` defines the floor plans shared by physics, navigation, the map and the renderer. `public/furnish.js` builds the furnishings and controls the nearest interior lights. `public/campus.js`, `grove.js` and `models.js` build the landmarks, vegetation, operators and first-person equipment. Instancing, distance culling and two detail levels for characters and carts keep the scene manageable.
+- `public/cart.js` models the Joyride in code, including its lettering, stickers and the damage shader that spreads soot, embers and dents. `public/fleet.js` animates the carts: suspension, steering, smoke, fire, the explosion and its loose parts. Seats, health and timings are in `public/rules.js`.
+- `public/materials.js` layers large-scale weathering over tiled PBR textures. A low directional light lines up with the HDR sky. A cached 4096 × 2048 shadow map handles fixed objects and a separate 2048 × 2048 map follows nearby moving objects.
 - `public/camera.js` traces 12 samples per fog pixel through the sun shadows at half width and height. The final pass combines the scene, depth-aware camera blur, contact shadows, bloom, the weapon layer, a warm color grade and ACES tone mapping.
-- `public/particles.js` uses instanced GPU particles for sparks, dust, muzzle flashes, smoke, gas and explosive bursts. Flash grenades and triggered traps produce the bursts. Damage and hit detection are still controlled by the simulation. `public/render.js` animates the scene and integrates these effects.
+- `public/particles.js` uses instanced GPU particles for sparks, dust, muzzle flashes, smoke, gas, burning fuel and explosive bursts. Flash grenades and triggered traps produce the bursts. Damage and hit detection are still controlled by the simulation. `public/render.js` animates the scene and integrates these effects.
 - `public/app.js`, `map.js`, and `audio.js` handle controls, UI, squad orders and synthesized effects. The [menu illustration and generation prompt](ART.md) are separate from the real-time scene.
 - Dependencies are Three.js, ws and Fontsource packages for Anton, Barlow Condensed and Inter. All runtime assets are served locally.
 
