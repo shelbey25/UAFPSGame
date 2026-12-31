@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { Game } from '../game.js'
 import { deploy, updateItems } from '../equipment.js'
 import { storeyAt } from '../navigation.js'
-import { at, local } from '../public/district.js'
 import { launch, flight, atHand, sag, rise } from '../public/ballistics.js'
 import * as plan from '../public/gorgas.js'
 import {
@@ -11,7 +10,6 @@ import {
   fragile,
   pack,
   unpack,
-  glazing,
   ground,
   rayWall,
   free,
@@ -19,74 +17,10 @@ import {
   distance,
   kits,
 } from '../public/world.js'
+import { corners, errands, intact, match, overlap, straight, visit } from './halls.js'
 
 const { levels, wells, doors, panes, lamps, parts, footprints, finishes } = plan
-const dt = 1 / 30
-const spot = (u, v, y = 0) => {
-  const [x, z] = at(library, u, v)
-  return { x, y, z }
-}
-const body = (u, v, y) => ({ ...spot(u, v, y), vx: 0, vy: 0, vz: 0, ground: true })
-const uv = (p) => local(library, p.x, p.z)
-const intact = () => new Uint8Array(fragile.length)
-
-// Drives the real 30 Hz movement code through a list of points, breaking whatever glass it dashes through.
-function walk(p, broken, points, { run = false, jump = false, near = 0.3, limit = 400 } = {}) {
-  for (const [u, v] of points)
-    for (let left = limit; ; left--) {
-      const [a, b] = uv(p)
-      if (Math.hypot(a - u, b - v) < near) break
-      if (!left) return false
-      const goal = spot(u, v)
-      const input = {
-        f: 1,
-        s: 0,
-        yaw: Math.atan2(goal.x - p.x, p.z - goal.z),
-        run,
-        jump: jump && left < limit - 3,
-      }
-      stepFoot(p, input, dt, glazing(p.x, p.z, broken))
-      for (const id of p.crash || []) broken[id] = 1
-      p.crash = null
-    }
-  return true
-}
-const settle = (p, broken) => {
-  for (let i = 0; i < 90; i++) stepFoot(p, { f: 0, s: 0, yaw: 0 }, dt, glazing(p.x, p.z, broken))
-}
-function match() {
-  const g = new Game()
-  g.elapsed = 1
-  for (const u of g.units) u.dead = 999
-  return g
-}
-function place(p, u, v, y, more) {
-  Object.assign(p, spot(u, v, y), {
-    dead: 0,
-    shield: 0,
-    vy: 0,
-    ground: true,
-    cd: 0,
-    ammo: [30, 5, 14],
-    ...more,
-  })
-  return p
-}
-// Turns someone toward a point given in the building's frame. Rounds leave 1.6 m above their feet.
-function face(p, u, v, y) {
-  const goal = spot(u, v, y)
-  p.yaw = p.input.yaw = Math.atan2(goal.x - p.x, p.z - goal.z)
-  p.pitch = p.input.pitch = Math.atan2(y - p.y - 1.6, distance(p, goal))
-}
-function straight(run) {
-  const { random } = Math
-  Math.random = () => 0.5
-  try {
-    return run()
-  } finally {
-    Math.random = random
-  }
-}
+const { body, face, place, settle, spot, uv, walk } = visit(library)
 
 test('every door can be walked through in both directions without breaking anything', () => {
   assert.equal(doors.length, 6)
@@ -129,6 +63,40 @@ test('all four stairwells run from the basement to floor 3 and let people out on
         assert.ok(Math.abs(q.y - y) < 0.01)
       }
     }
+})
+
+test('someone who walks into a wall at a slant slides along it, whichever way it faces', () => {
+  // The end and the front of a wing: a spot beside the wall, the way along it and the way into it
+  for (const [start, along, into] of [
+    [
+      [40, 0],
+      [0, 1],
+      [-1, 0],
+    ],
+    [
+      [-31, 18.2],
+      [1, 0],
+      [0, -1],
+    ],
+  ])
+    for (const way of [1, -1])
+      for (const lean of [0.1, 0.4, 0.8, 1.2]) {
+        const p = body(...start, 0),
+          toward = start.map((n, i) => n + 90 * (way * along[i] * Math.cos(lean) + into[i] * Math.sin(lean))),
+          goal = spot(...toward),
+          input = { f: 1, s: 0, yaw: Math.atan2(goal.x - p.x, p.z - goal.z) }
+        const stride = (ticks) => {
+          for (let i = 0; i < ticks; i++) stepFoot(p, input, 1 / 30)
+          return uv(p)
+        }
+        const [a, b] = stride(30),
+          [c, d] = stride(30),
+          pace = way * ((c - a) * along[0] + (d - b) * along[1])
+        assert.ok(
+          pace > 0.75 * 4.65 * Math.cos(lean),
+          `${pace.toFixed(2)} m/s along ${along}, ${way}, ${lean}`,
+        )
+      }
 })
 
 test('glass stops someone walking and gives way to a running jump at every window', () => {
@@ -375,6 +343,14 @@ test('teammates reach every floor on orders, follow their commander inside and h
     }
 })
 
+test('teammates find their way between any two spots in the library', () => {
+  assert.deepEqual(errands(library, 120, 11), [])
+})
+
+test('teammates right beside a corner walk on, and with their feet on the floor', () => {
+  assert.deepEqual(corners(library, 150, 5), [])
+})
+
 test('orders on the map land on the floor the commander is on', () => {
   const g = match(),
     p = g.units[0]
@@ -389,13 +365,6 @@ test('orders on the map land on the floor the commander is on', () => {
 })
 
 test('the plan leaves no floor missing, no lamp buried and no furniture inside a wall', () => {
-  const overlap = (a, b, gap) =>
-    a.u0 < b.u1 - gap &&
-    a.u1 > b.u0 + gap &&
-    a.v0 < b.v1 - gap &&
-    a.v1 > b.v0 + gap &&
-    a.y0 < b.y1 - gap &&
-    a.y1 > b.y0 + gap
   const holds = ([a, b, c, d], u, v) => u > a && u < b && v > c && v < d
   for (const [k, areas] of footprints.entries())
     for (let u = -39.05; u < 39.3; u += 0.5)

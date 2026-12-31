@@ -3,7 +3,7 @@ import { Batch } from './batch.js'
 import { loftInterior } from './loft-art.js'
 import { at } from './district.js'
 import { rng } from './random.js'
-import { LIBRARY } from './gorgas.js'
+import { plans } from './plans.js'
 const limestone = 0xebdfc8,
   trim = 0xfcf5e7,
   iron = 0x393533,
@@ -389,8 +389,8 @@ export function architecture(scene, mat, data, plan) {
         l.intensity = 15
         return
       }
-      // The library lights itself.
-      if (!room || room.id === LIBRARY) {
+      // The buildings open on every floor light themselves.
+      if (!room || plans.some((p) => p.id === room.id)) {
         l.intensity = 0
         return
       }

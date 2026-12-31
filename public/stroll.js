@@ -1,22 +1,30 @@
-// Gorgas Library is open on every floor, which the walking tour's flat plan can't describe. In and around it
+// Buildings that are open on every floor can't be described by the walking tour's flat plan. In and around them
 // visitors move by the rules of the game, with every window in one piece.
-import { free, glazing, groundAt, library, move, unpack } from './world.js'
+import { free, glazing, groundAt, halls, move, unpack } from './world.js'
 import { local } from './district.js'
-import { levels, storey } from './gorgas.js'
 
 const whole = unpack()
-const close = (p) => {
-  const [u, v] = local(library, p.x, p.z)
-  return Math.abs(u) < 42 && v > -31 && v < 45
+// The building someone is in or next to
+const close = (p) =>
+  halls.find((hall) => {
+    const [u, v] = local(hall, p.x, p.z),
+      [u0, u1, v0, v1] = hall.plan.reach
+    return u > u0 && u < u1 && v > v0 && v < v1
+  })
+// The building and the floor someone is on in one of them, as the tour shows them. Undefined elsewhere.
+export function floorOf(p) {
+  for (const hall of halls) {
+    const { name, levels, storey } = hall.plan,
+      floor = levels[storey(...local(hall, p.x, p.z), p.y)]?.name
+    if (floor) return `${name} · ${floor[0]}${floor.slice(1).toLowerCase()}`
+  }
 }
-// Name of the library floor someone is on, or undefined elsewhere
-export const floorOf = (p) => levels[storey(...local(library, p.x, p.z), p.y)]?.name
 export function stroll(plan, p, dt) {
   // Change over only where both sides agree there is room to stand, so nobody gets stuck on the seam.
   if (p.visiting) {
     const y = close(p) ? null : plan.floor(p.x, p.z)
     p.visiting = y === null || Math.abs(y - p.y) > 0.3
-  } else p.visiting = close(p) && free(p.x, p.z, 0.46, p.y)
+  } else p.visiting = !!close(p) && free(p.x, p.z, 0.46, p.y)
   if (!p.visiting) return plan.move(p, p.vx * dt, p.vz * dt)
   const steps = Math.ceil(dt * 30)
   for (let i = 0; i < steps; i++) {

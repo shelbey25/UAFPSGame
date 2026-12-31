@@ -4,14 +4,16 @@ import props from './props.json' with { type: 'json' }
 import { at, local, district } from './district.js'
 import { landmarkPlan } from './walking-plan.js'
 import { attachLofts } from './lofts.js'
-import { LIBRARY, cellar, lamps, levels, panes, parts, under } from './gorgas.js'
+import { plans } from './plans.js'
 export const quad = structuredClone(raw)
 export const [minX, minZ, maxX, maxZ] = quad.bounds.map((v, i) => v + (i < 2 ? -24 : 24))
 export const X = (maxX - minX) / 2,
   Z = (maxZ - minZ) / 2
 const marks = landmarkPlan(quad.buildings)
-// Gorgas Library is described room by room in its own frame. See gorgas.js.
-export const library = marks.placements.find((p) => p.id === LIBRARY)
+// The buildings that are open on every floor, each described room by room in its own frame. See plans.js.
+export const halls = plans.map((plan) => ({ ...marks.placements.find((p) => p.id === plan.id), plan }))
+export const [library] = halls
+export const hallOf = (id) => halls.find((h) => h.id === id)
 export const landmarks = Object.fromEntries(marks.placements.map(({ kind, x, z }) => [kind, { x, z }]))
 export const districtPlan = district(quad, marks.ids, marks.entries)
 export const buildings = quad.buildings
@@ -57,10 +59,36 @@ export const bikePads = [
 export const indoors = (x, z) => districtPlan.building(x, z, 0)
 export function overlaps(b, x, z, r) {
   if (x <= b.l - r || x >= b.r + r || z <= b.t - r || z >= b.b + r) return false
-  if (!b.sin) return true
+  if (!b.sin && !b.round) return true
   const u = x - b.x,
-    v = z - b.z
-  return Math.abs(u * b.cos - v * b.sin) < b.w / 2 + r && Math.abs(u * b.sin + v * b.cos) < b.d / 2 + r
+    v = z - b.z,
+    p = Math.abs(u * b.cos - v * b.sin) - b.w / 2,
+    q = Math.abs(u * b.sin + v * b.cos) - b.d / 2
+  // Curved walls and railings are made of short pieces. A square body would catch on every joint between them.
+  return b.round && p > 0 && q > 0 ? Math.hypot(p, q) < r : p < r && q < r
+}
+// Where a body of radius r just touches b instead of overlapping it at (x, z). It goes out through the nearest face or,
+// given the spot it came from, back through the one it faced there.
+export function beside(b, x, z, r, from) {
+  const { l, r: right, t, b: bottom, cos = 1, sin = 0 } = b,
+    mx = (l + right) / 2,
+    mz = (t + bottom) / 2,
+    w = (b.w ?? right - l) / 2,
+    d = (b.d ?? bottom - t) / 2
+  const turned = (x, z) => [(x - mx) * cos - (z - mz) * sin, (x - mx) * sin + (z - mz) * cos]
+  let [p, q] = turned(x, z)
+  if (b.round && Math.abs(p) > w && Math.abs(q) > d) {
+    const a = Math.sign(p) * w,
+      c = Math.sign(q) * d,
+      k = r / Math.hypot(p - a, q - c)
+    p = a + (p - a) * k
+    q = c + (q - c) * k
+  } else {
+    const [p0, q0] = from ? turned(...from) : [p, q]
+    if (Math.abs(p0) - w > Math.abs(q0) - d) p = Math.sign(p0 || 1) * (w + r)
+    else q = Math.sign(q0 || 1) * (d + r)
+  }
+  return [mx + p * cos + q * sin, mz - p * sin + q * cos]
 }
 // Bin oriented walls, props and floors in padded cells. A short sweep can
 // use one cell. Long rays step through cells, testing each solid only once.
@@ -70,12 +98,13 @@ const stride = 12,
 const key = (i, j) => i * 4096 + j
 export const nearby = (x, z) => cells.get(key(Math.floor(x / stride), Math.floor(z / stride))) || empty
 const empty = []
-function box({ x, z, w, d, yaw = 0, base = 0, h, type }) {
+function box({ x, z, w, d, yaw = 0, base = 0, h, type, round = false }) {
   const cos = Math.cos(yaw),
     sin = Math.sin(yaw)
   const hw = (Math.abs(cos) * w + Math.abs(sin) * d) / 2,
     hd = (Math.abs(sin) * w + Math.abs(cos) * d) / 2
-  return { x, z, w, d, yaw, cos, sin, l: x - hw, r: x + hw, t: z - hd, b: z + hd, base, h, type, stamp: 0 }
+  const [l, r, t, b] = [x - hw, x + hw, z - hd, z + hd]
+  return { x, z, w, d, yaw, cos, sin, l, r, t, b, base, h, type, round, stamp: 0 }
 }
 function solid(shape) {
   const { w, d, base = 0, h } = shape
@@ -160,7 +189,7 @@ for (const b of buildings) {
   const e = b.entry
   const h = (b.h =
     heights[b.id] || Math.max(b.plan?.stairs ? 6.6 : 3.85, b.height || (b.levels || 3) * 4.22 + 0.71))
-  if (b.id === LIBRARY) continue
+  if (hallOf(b.id)) continue
   if (b.id === roundHouse) roof(b, h + 0.18)
   for (const edge of b.edges) {
     if (e?.wall === edge) {
@@ -181,11 +210,19 @@ for (const b of buildings) {
   if (b.plan?.stairs) for (const part of b.plan.parts) solid(part)
   else lobby(e)
 }
-const treads = new Set(['step', 'tread', 'kick'])
-for (const { look, u0, u1, v0, v1, y0, y1 } of parts)
-  put(library, (u0 + u1) / 2, (v0 + v1) / 2, u1 - u0, v1 - v0, y1, y0, treads.has(look) ? 'tread' : 'wall')
+const treads = new Set(['step', 'tread', 'wind', 'ring', 'kick', 'curb'])
+// People stop at a railing, bullets and looks go between the balusters.
+const typeOf = (look) => (look === 'railing' ? 'rail' : treads.has(look) ? 'tread' : 'wall')
+for (const hall of halls)
+  for (const { look, u0, u1, v0, v1, y0, y1, ...p } of hall.plan.parts) {
+    const type = typeOf(look)
+    if (p.turn) {
+      const [x, z] = at(hall, p.u, p.v)
+      solid({ x, z, w: p.w, d: p.d, yaw: hall.yaw + p.turn, h: y1, base: y0, type, round: true })
+    } else put(hall, (u0 + u1) / 2, (v0 + v1) / 2, u1 - u0, v1 - v0, y1, y0, type)
+  }
 // Glass and light fittings can be shot out, so they are kept apart from the solids: every match breaks its own.
-export const fragile = [
+const breakables = ({ panes, lamps }) => [
   ...panes.map(({ along, n, at: s, w, y0, y1 }) => ({
     u: along === 'u' ? s : n,
     v: along === 'u' ? n : s,
@@ -204,10 +241,13 @@ export const fragile = [
     h: y1,
     type: 'lamp',
   })),
-].map(({ u, v, ...shape }, id) => {
-  const [x, z] = at(library, u, v)
-  return { ...box({ ...shape, x, z, yaw: library.yaw }), id }
-})
+]
+for (const hall of halls)
+  hall.pieces = breakables(hall.plan).map(({ u, v, ...shape }, i) => {
+    const [x, z] = at(hall, u, v)
+    return { ...box({ ...shape, x, z, yaw: hall.yaw }), id: hall.plan.first + i }
+  })
+export const fragile = halls.flatMap((hall) => hall.pieces)
 // Snapshots carry the broken pieces as one hex digit per four, without the trailing zeros.
 export function pack(broken) {
   let mask = ''
@@ -218,7 +258,6 @@ export function pack(broken) {
 export function unpack(mask = '') {
   return Uint8Array.from(fragile, (_, i) => (parseInt(mask[i >> 2] || '0', 16) >> (i & 3)) & 1)
 }
-const windows = fragile.filter((o) => o.type === 'glass')
 const bounds = (list) =>
   list.reduce(
     (a, o) => ({
@@ -229,40 +268,49 @@ const bounds = (list) =>
     }),
     { l: Infinity, r: -Infinity, t: Infinity, b: -Infinity },
   )
-const block = bounds(fragile),
-  pit = bounds(
-    cellar.map(([u0, u1, v0, v1]) => {
-      const [x, z] = at(library, (u0 + u1) / 2, (v0 + v1) / 2)
-      return box({ x, z, w: u1 - u0, d: v1 - v0, yaw: library.yaw })
+for (const hall of halls) {
+  hall.windows = hall.pieces.filter((o) => o.type === 'glass')
+  hall.block = bounds(hall.pieces)
+  hall.pit = bounds(
+    hall.plan.cellar.map(([u0, u1, v0, v1]) => {
+      const [x, z] = at(hall, (u0 + u1) / 2, (v0 + v1) / 2)
+      return box({ x, z, w: u1 - u0, d: v1 - v0, yaw: hall.yaw })
     }),
   )
-// Height of the bare ground. Only the library's cellar is dug below zero.
+}
+const within = (x, z, { l, r, t, b }, pad = 0) => x >= l - pad && x <= r + pad && z >= t - pad && z <= b + pad
+// Height of the bare ground. Only the cellars of these buildings are dug below zero.
 export function ground(x, z) {
-  if (x < pit.l || x > pit.r || z < pit.t || z > pit.b) return 0
-  return under(...local(library, x, z)) ? levels[0].y : 0
+  for (const hall of halls)
+    if (within(x, z, hall.pit)) return hall.plan.under(...local(hall, x, z)) ? hall.plan.levels[0].y : 0
+  return 0
 }
 // Unbroken panes within a stride of someone. `broken` holds one flag per fragile piece.
 export function glazing(x, z, broken) {
-  if (x < block.l - 2 || x > block.r + 2 || z < block.t - 2 || z > block.b + 2) return empty
-  return windows.filter(
-    (o) => !broken[o.id] && x > o.l - 1.5 && x < o.r + 1.5 && z > o.t - 1.5 && z < o.b + 1.5,
-  )
+  for (const { block, windows } of halls)
+    if (within(x, z, block, 2))
+      return windows.filter(
+        (o) => !broken[o.id] && x > o.l - 1.5 && x < o.r + 1.5 && z > o.t - 1.5 && z < o.b + 1.5,
+      )
+  return empty
 }
 // Every unbroken piece along a ray, nearest first.
 export function pierce(x, y, z, dx, dy, dz, max, broken, pad = 0) {
-  const [a, b] = [x + dx * max, z + dz * max]
-  if (
-    Math.max(x, a) < block.l ||
-    Math.min(x, a) > block.r ||
-    Math.max(z, b) < block.t ||
-    Math.min(z, b) > block.b
-  )
-    return empty
-  const found = []
-  for (const o of fragile) {
-    if (broken[o.id]) continue
-    const t = rayWall(x, y, z, dx, dy, dz, max, pad, [o])
-    if (t < max) found.push({ id: o.id, t })
+  const [a, b] = [x + dx * max, z + dz * max],
+    found = []
+  for (const { block, pieces } of halls) {
+    if (
+      Math.max(x, a) < block.l ||
+      Math.min(x, a) > block.r ||
+      Math.max(z, b) < block.t ||
+      Math.min(z, b) > block.b
+    )
+      continue
+    for (const o of pieces) {
+      if (broken[o.id]) continue
+      const t = rayWall(x, y, z, dx, dy, dz, max, pad, [o])
+      if (t < max) found.push({ id: o.id, t })
+    }
   }
   return found.sort((p, q) => p.t - q.t)
 }
@@ -279,7 +327,7 @@ export function outside(x, z, r) {
 }
 export function sealed(x, z, r) {
   const b = indoors(x, z)
-  if (!b || b.id === LIBRARY) return false
+  if (!b || hallOf(b.id)) return false
   const e = b.entry
   if (!e) return true
   const room = b.plan?.room
@@ -314,6 +362,7 @@ export function rayWall(x, y, z, dx, dy, dz, max, pad = 0, boxes) {
         if (b.stamp === id) continue
         b.stamp = id
       }
+      if (!pad && b.type === 'rail') continue
       let a = 0,
         c = hit
       const base = b.base || 0

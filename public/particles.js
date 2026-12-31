@@ -1,5 +1,5 @@
 import * as T from './three.module.js'
-import { airChunk, insideChunk, shared } from './gorgas-finishes.js'
+import { airChunk, here, insideChunk } from './interior-finishes.js'
 import { breakup, sun } from './materials.js'
 import { rng } from './world.js'
 
@@ -32,7 +32,7 @@ const vertexShader = `
     }else{
       float drag=streak?1.6:2.8;
       world+=vel*(1.-exp(-drag*t))/drag;
-      // Sparks come to rest on the ground, except down in the library's cellar.
+      // Sparks come to rest on the ground, except down in a basement.
       if(streak)world.y=max(origin.y<0.?-9.:.042,world.y-5.*t*t);
       if(vapor)world+=vec3(sin(t*2.+seed*7.)*.27,t*.84,.1*t)*t;
     }
@@ -52,7 +52,7 @@ const vertexShader = `
     color=tint;
     color.a*=kind>2.5?smoothstep(0.,1.,velocity.w-t):1.-age;
     if(vapor){
-      // In the library smoke only has the light of the room it hangs in. The puffs of a cloud all get the same,
+      // Indoors smoke only has the light of the room it hangs in. The puffs of a cloud all get the same,
       // from the middle, or the darker ones would show up whoever stands in front of them.
       bool cloud=kind>2.5;
       vec3 p=inFrame(cloud?origin.xyz+vec3(0.,1.2,0.):world);
@@ -227,7 +227,7 @@ class Pool {
 export class Particles {
   constructor(scene) {
     const uniforms = (this.uniforms = {
-      ...shared,
+      ...here,
       clock: { value: 0 },
       noiseTex: { value: breakup },
       thermal: { value: 0 },

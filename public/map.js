@@ -14,10 +14,11 @@ import {
   spawns,
   distance,
   RADIUS,
+  halls,
+  hallOf,
   library,
 } from './world.js'
 import { local } from './district.js'
-import { footprints, levels, panes, parts, storey, wells } from './gorgas.js'
 const colors = ['#ff425a', '#49bbff']
 const ink = (t) => colors[t] || '#e7e9eb'
 function rotated(g, o, draw) {
@@ -51,18 +52,35 @@ function floorPlan(g, b, upstairs = false) {
     for (let i = -2; i <= 2; i++) g.fillRect(-stairs.w / 2, i - 0.22, stairs.w, 0.46)
   })
 }
-// Gorgas Library one floor at a time, in its own frame. Each is drawn the first time it is needed.
-const sheets = []
-const walls = new Set(['brick', 'stone', 'mass', 'plaster', 'core', 'well', 'spine', 'column', 'dug'])
-function libraryPlan(g, k) {
-  if (!sheets[k]) {
-    const c = (sheets[k] = document.createElement('canvas')),
+// Buildings that are open on every floor, one floor at a time in their own frames. Each is drawn the first time it is
+// needed.
+const sheets = new Map()
+const walls = new Set([
+  'brick',
+  'stone',
+  'mass',
+  'plaster',
+  'core',
+  'well',
+  'spine',
+  'column',
+  'dug',
+  'curve',
+])
+const floors = ['#314556', '#3a5866', '#416370']
+function hallPlan(g, hall, k) {
+  const { block, footprints, levels, panes, parts, wells, voids = [], rungs = [] } = hall.plan,
+    [left, right, back, front] = block
+  const id = hall.id + '/' + k
+  if (!sheets.has(id)) {
+    const c = document.createElement('canvas'),
       ink = c.getContext('2d'),
       { y } = levels[k]
-    c.width = 1120
-    c.height = 686
+    sheets.set(id, c)
+    c.width = 14 * (right - left)
+    c.height = 14 * (front - back)
     ink.scale(14, 14)
-    ink.translate(40, 27)
+    ink.translate(-left, -back)
     // Thin things get enough width to show up from above.
     const fill = (color, u0, u1, v0, v1, least = 0) => {
       const w = Math.max(least, u1 - u0),
@@ -72,20 +90,39 @@ function libraryPlan(g, k) {
     }
     // The wings have no basement. Cover up the plan of the floor above.
     if (!k) for (const rect of footprints[1]) fill('#203138', ...rect)
-    for (const rect of footprints[k]) fill(['#26343f', '#314556', '#3a5866', '#416370'][k], ...rect)
+    for (const rect of footprints[k]) fill(k ? floors[k - 1] : '#26343f', ...rect)
     for (const { u0, u1, v0, v1 } of wells) {
       fill('#141e2e', u0, u1, v0, v1)
       for (let u = u0 + 0.7; u < u1 - 0.4; u += 1) fill('#ffce6b', u, u + 0.46, v0, v1)
     }
+    const shape = (color, pts) => {
+      ink.fillStyle = color
+      ink.beginPath()
+      for (const p of pts) ink.lineTo(...p)
+      ink.fill()
+    }
+    // A winding stair is in the open: you see it from the floor it starts on and through the opening above.
+    if (voids[k]) shape('#141e2e', voids[k])
+    if (k) for (const rung of rungs) shape('#ffce6b', rung)
     const at = (height) => parts.filter((p) => p.y0 < y + height && p.y1 > y + height)
     for (const p of at(0.4)) if (p.look === 'prop') fill('#4c6777', p.u0, p.u1, p.v0, p.v1)
     for (const p of at(1)) if (p.look === 'shelf') fill('#7a93a1', p.u0, p.u1, p.v0, p.v1, 0.4)
-    for (const p of at(1.4)) if (walls.has(p.look)) fill('#abb9c2', p.u0, p.u1, p.v0, p.v1, 0.45)
+    for (const p of at(1.4))
+      if (walls.has(p.look)) {
+        if (!p.turn) fill('#abb9c2', p.u0, p.u1, p.v0, p.v1, 0.45)
+        else {
+          ink.save()
+          ink.translate(p.u, p.v)
+          ink.rotate(-p.turn)
+          fill('#abb9c2', -p.w / 2, p.w / 2, -p.d / 2, p.d / 2, 0.45)
+          ink.restore()
+        }
+      }
     for (const { along, n, at: s, w, level } of panes)
       if (level === k)
         fill('#7fd0f5', ...(along === 'u' ? [s - w / 2, s + w / 2, n, n] : [n, n, s - w / 2, s + w / 2]), 0.5)
   }
-  rotated(g, library, () => g.drawImage(sheets[k], -40, -27, 80, 49))
+  rotated(g, hall, () => g.drawImage(sheets.get(id), left, back, right - left, front - back))
 }
 function backdrop() {
   const c = document.createElement('canvas')
@@ -127,10 +164,11 @@ function backdrop() {
     g.lineWidth = 0.85
     g.stroke()
     if (b.plan?.stairs) floorPlan(g, b)
-    if (b.id === library.id) libraryPlan(g, 1)
+    const hall = hallOf(b.id)
+    if (hall) hallPlan(g, hall, 1)
     if (b.entry)
       rotated(g, b.entry, () => {
-        g.fillStyle = b.plan?.stairs || b.id === library.id ? '#efbc65' : '#c4cfd9'
+        g.fillStyle = b.plan?.stairs || hall ? '#efbc65' : '#c4cfd9'
         g.fillRect(-1.5, -0.65, 3, 1.3)
       })
   }
@@ -147,11 +185,17 @@ export function mapBounds(s) {
   if (!s?.mission) return { minX, minZ, X, Z }
   return { minX: library.x - 48, minZ: library.z - 43, X: 48, Z: 41.2 }
 }
-export function mapFloor(s, team) {
-  const me = s?.units[team]
-  const floor = me && !me.dead ? storey(...local(library, me.x, me.z), me.y) : -1
-  return floor < 0 && s?.mission ? s.zones[0].floor : floor
+// The building you are in and the floor you are on, if it is one that is open on all of them. A mission always shows the
+// library: the floor of its relay while you are outside.
+function whereabouts(s, team) {
+  const me = s?.units[team],
+    shown = s?.mission ? [library] : halls
+  let floor = -1
+  const hall =
+    me && !me.dead && shown.find((h) => (floor = h.plan.footing(...local(h, me.x, me.z), me.y)) >= 0)
+  return hall || !s?.mission ? { hall, floor } : { hall: library, floor: s.zones[0].floor }
 }
+export const mapFloor = (s, team) => whereabouts(s, team).floor
 export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deployment = false) {
   const g = canvas.getContext('2d'),
     me = s?.units[team],
@@ -164,8 +208,8 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
   const room = me && !me.dead && indoors(me.x, me.z)
   const stairs = room?.plan?.stairs
   const upstairs = stairs && me.y >= stairs.top - 0.001
-  const level = mapFloor(s, team)
-  const onFloor = (p) => !s?.mission || Math.abs((p.y ?? 0) - levels[level].y) < 2
+  const { hall, floor: level } = whereabouts(s, team)
+  const onFloor = (p) => !s?.mission || Math.abs((p.y ?? 0) - hall.plan.levels[level].y) < 2
   const view = mapBounds(s)
   const scale = mini ? (stairs ? 7 : level < 0 ? 2.15 : 5.6) : w / (2 * view.X)
   g.scale(scale, mini ? scale : h / (2 * view.Z))
@@ -173,7 +217,7 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
   else g.translate(-view.minX - view.X, -view.minZ - view.Z)
   g.drawImage(bg, minX, minZ, 2 * X, 2 * Z)
   if (stairs && mini) floorPlan(g, room, upstairs)
-  if (level >= 0 && (mini || s.mission)) libraryPlan(g, level)
+  if (hall && (mini || s.mission)) hallPlan(g, hall, level)
   const unit = s?.mission ? (mini ? 0.7 : 0.45) : mini ? 1 : 3.28
   function circle(p, r, color, fill = true) {
     g.beginPath()
@@ -199,7 +243,7 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
   }
   if (!mini && !s?.mission) {
     for (const b of buildings)
-      if (b.plan?.stairs || b.id === library.id) {
+      if (b.plan?.stairs || hallOf(b.id)) {
         rotated(g, b.entry, () => {
           g.fillStyle = '#ffd579'
           for (const v of [0, 3.1, 6.2]) g.fillRect(-4, v, 8, 1.9)
@@ -211,6 +255,7 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
       [-127, -328, 'GORGAS HOUSE'],
       [-5, -79, 'THE QUAD'],
       [-19, 149, 'PRESIDENT’S MANSION'],
+      [-238, 136, 'ALPHA OMICRON PI'],
       [-515, -55, 'UNIVERSITY BLVD'],
     ])
       text(x, z, title, '#cddae2', 4.1)
@@ -293,7 +338,13 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
     for (const u of s.units) {
       if (u.dead || u.id === team) continue
       if (!onFloor(u)) {
-        text(u.x, u.z, u.y > levels[level].y ? '↑' : '↓', u.team === team ? '#8affdb' : '#ff4455', 5)
+        text(
+          u.x,
+          u.z,
+          u.y > hall.plan.levels[level].y ? '↑' : '↓',
+          u.team === team ? '#8affdb' : '#ff4455',
+          5,
+        )
         continue
       }
       if (u.team !== team) {
@@ -331,12 +382,14 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
     g.fill()
     g.stroke()
     g.restore()
-    const floor = stairs ? 'FLOOR ' + (upstairs ? 2 : 1) : levels[level]?.name
+    const floor = stairs ? 'FLOOR ' + (upstairs ? 2 : 1) : hall?.plan.levels[level].name
     if (mini && floor) {
       g.setTransform(1, 0, 0, 1, 0, 0)
+      g.font = 'bold 27px Inter, sans-serif'
+      const wide = g.measureText(floor).width + 38
       g.fillStyle = '#09171eed'
-      g.fillRect(0, 0, level === 0 ? 170 : 148, 44)
-      text(level === 0 ? 85 : 74, 23, floor, '#ffda82', 27 / unit)
+      g.fillRect(0, 0, wide, 44)
+      text(wide / 2, 23, floor, '#ffda82', 27 / unit)
     }
   }
 }

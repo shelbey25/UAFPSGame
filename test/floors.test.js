@@ -43,7 +43,7 @@ test('combat and tour share every non-roof footprint, path, road and landmark in
     }
 })
 test('each stair can be walked and sprinted in both directions at 30 Hz', () => {
-  assert.equal(rooms.length, 136)
+  assert.equal(rooms.length, 135)
   for (const b of rooms)
     for (const run of [false, true]) {
       const s = b.plan.stairs,

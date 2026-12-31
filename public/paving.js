@@ -91,7 +91,8 @@ function network(data) {
   return { near, segments, lots }
 }
 
-export function paving(scene, mat, data, pit) {
+// `pits` has the outline of every hole to leave in the lawn.
+export function paving(scene, mat, data, pits) {
   const { near, segments, lots } = network(data)
   const batches = new Map(),
     color = new T.Color(),
@@ -145,22 +146,21 @@ export function paving(scene, mat, data, pit) {
   }
   // Lawn in 24 m squares. The squares around a cellar become one piece with a hole, so its stairs stay open.
   const [xmin, zmin, xmax, zmax] = data.bounds,
-    dug = [Infinity, Infinity, -Infinity, -Infinity]
+    squares = []
   for (let x = xmin - 96; x < xmax + 96; x += 24)
-    for (let z = zmin - 96; z < zmax + 96; z += 24) {
-      if (pit?.some(([a, b]) => a > x - 24 && a < x + 48 && b > z - 24 && b < z + 48)) {
-        dug[0] = Math.min(dug[0], x)
-        dug[1] = Math.min(dug[1], z)
-        dug[2] = Math.max(dug[2], x + 24)
-        dug[3] = Math.max(dug[3], z + 24)
-      }
-    }
-  for (let x = xmin - 96; x < xmax + 96; x += 24)
-    for (let z = zmin - 96; z < zmax + 96; z += 24)
-      if (x < dug[0] || x >= dug[2] || z < dug[1] || z >= dug[3])
-        strip({ x, z, u: 1, v: 0 }, 0, 24, 12, 24, -0.03, turf, 'grass')
-  if (pit) {
-    const [l, t, r, b] = dug,
+    for (let z = zmin - 96; z < zmax + 96; z += 24) squares.push([x, z])
+  const dug = pits.map((pit) => {
+    const near = squares.filter(([x, z]) =>
+      pit.some(([a, b]) => a > x - 24 && a < x + 48 && b > z - 24 && b < z + 48),
+    )
+    const [xs, zs] = [0, 1].map((i) => near.map((s) => s[i]))
+    return [Math.min(...xs), Math.min(...zs), Math.max(...xs) + 24, Math.max(...zs) + 24]
+  })
+  for (const [x, z] of squares)
+    if (!dug.some(([l, t, r, b]) => x >= l && x < r && z >= t && z < b))
+      strip({ x, z, u: 1, v: 0 }, 0, 24, 12, 24, -0.03, turf, 'grass')
+  for (const [k, pit] of pits.entries()) {
+    const [l, t, r, b] = dug[k],
       ring = [
         [l, t],
         [r, t],

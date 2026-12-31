@@ -33,6 +33,7 @@ const sites = [
     'smith',
     { door: 11.32, offset: -2, width: 2, depth: 8, rise: 0.85, stairs: 4.2, landing: 2.65, stairWidth: 7 },
   ],
+  [618126652, 77.205, 'aoii', { door: 11.45, offset: 2.43, width: 2.24, depth: 8, stairs: 5.4 }],
   [
     -1639197,
     176.5,
@@ -100,6 +101,7 @@ export function stopsFor(tour) {
     entry(235762941, 33, 0.165),
     entry(260949490, 22, 0.119),
     entry(260951101, 37, 0.115),
+    entry(618126652, 26, 0.16),
     ['Walk of Champions', -382, 30, -3.04, 0.128],
     entry(-1639197, 44, 0.273),
   ]

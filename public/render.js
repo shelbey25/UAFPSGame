@@ -17,7 +17,7 @@ import { Person, arms, rehearsal, stance } from './characters.js'
 import {
   kits,
   landmarks,
-  library,
+  halls,
   groundAt,
   distance,
   rayWall,
@@ -114,15 +114,18 @@ export class Renderer {
       const draw = () =>
         this.optics.render(scene, this.camera, this.vm, this.vcam, {}, 0, 0, false, false, marks)
       this.fleet.rehearse(draw)
-      // Once more in front of the library, for its rooms, its glass and the pass that dims them.
-      this.camera.position.set(library.x, 9, library.z + 80)
-      this.camera.updateMatrixWorld()
-      draw()
+      // Once more in front of the buildings open on every floor, for their rooms, their glass and the pass that
+      // dims them.
+      for (const { x, z } of halls) {
+        this.camera.position.set(x, 9, z + 80)
+        this.camera.updateMatrixWorld()
+        draw()
+      }
       for (const g of this.guns) g.root.visible = false
       this.arc.reset()
       cast.clear()
     })
-    this.broken = unpack() // Library windows and lights that are gone in this match
+    this.broken = unpack() // Windows and lights that are gone in this match
     this.mask = ''
     this.early = new Map() // Glass you ran through that the server has yet to confirm, and how long to wait
     this.room = [1, 1, 1]
@@ -206,7 +209,7 @@ export class Renderer {
     if (fresh) {
       this.particles.reset()
       this.fleet.reset()
-      this.arena.gorgas.glass.clear()
+      this.arena.halls.clear()
       this.early.clear()
       this.mask = null
     }
@@ -248,7 +251,7 @@ export class Renderer {
         ray.life = 0.083
       }
       this.particles.emit(start, 'muzzle', this.t, carry)
-      if (this.arena.gorgas.holds(start)) this.particles.muzzle(start)
+      if (this.arena.halls.holds(start)) this.particles.muzzle(start)
       const along = end.clone().sub(start).normalize(),
         near = end.clone().addScaledVector(along, -0.12)
       if (f.burst) this.particles.pop(near, along, this.t)
@@ -286,10 +289,10 @@ export class Renderer {
     else if (f.type === 'damage') this.particles.emit(vec(f.x, f.y + 1.17, f.z), 'hit', this.t)
   }
   shatter(f) {
-    const wires = this.arena.gorgas.shatter(f, this.t)
+    const wires = this.arena.halls.shatter(f, this.t)
     if (wires) this.particles.zap(wires, this.t)
   }
-  // Show the library as it is in this match. Glass you have just gone through stays out until the server has had
+  // Show the buildings as they are in this match. Glass you have just gone through stays out until the server has had
   // time to agree.
   breakage(mask = '') {
     let stale = mask !== this.mask
@@ -301,7 +304,7 @@ export class Renderer {
       if (this.broken[id]) this.early.delete(id)
       this.broken[id] = 1
     }
-    this.arena.gorgas.set(this.broken)
+    this.arena.halls.set(this.broken)
   }
   // Pixels from the middle of the screen to the edge of the cone the next round leaves in.
   spread(me, info, aim) {
@@ -532,7 +535,7 @@ export class Renderer {
         this.early.set(id, time + 0.6)
         this.shatter({ id, x: pos.x, y: pos.y + 1.1, z: pos.z, dx: pos.vx, dy: pos.vy, dz: pos.vz })
       }
-      if (crash) this.arena.gorgas.set(this.broken)
+      if (crash) this.arena.halls.set(this.broken)
       separateCars(
         pos,
         s.cars.filter((car) => !car.wreck),
@@ -565,7 +568,7 @@ export class Renderer {
     c.updateMatrixWorld()
     this.arena.dome.position.copy(c.position)
     this.arena.roomLights(c.position, this.optics.uniforms)
-    this.arena.gorgas.update(c.position, time, settings.reduce, this.particles.blast)
+    this.arena.halls.update(c.position, time, settings.reduce, this.particles.blast)
     this.arena.sunlight(c.position, time)
     this.arena.breeze(time, c.position, this.r.shadowMap.needsUpdate)
     const sun = this.arena.sun,
@@ -645,18 +648,18 @@ export class Renderer {
     )
     return !!crash
   }
-  // The weapon takes on the light around you. In the library that is dimmer and falls from the ceiling.
+  // The weapon takes on the light around you. Indoors that is dimmer and falls from the ceiling.
   shade(c, dt) {
-    const { gorgas, sun } = this.arena,
+    const { halls, sun } = this.arena,
       { x, y, z } = c.position,
       k = 1 - Math.exp(-dt * 7)
-    this.room = gorgas.exposure(x, y - 0.2, z).map((v, i) => mix(this.room[i], Math.max(0.1, v), k))
+    this.room = halls.exposure(x, y - 0.2, z).map((v, i) => mix(this.room[i], Math.max(0.1, v), k))
     const [r, g, b] = this.room,
       dim = (r + g + b) / 3
-    this.key.color.copy(daylight).lerp(lamplight, gorgas.inside)
+    this.key.color.copy(daylight).lerp(lamplight, halls.inside)
     this.key.position
       .copy(sun)
-      .lerp(vec(0.2, 1, 0.1), 0.9 * gorgas.inside)
+      .lerp(vec(0.2, 1, 0.1), 0.9 * halls.inside)
       .applyQuaternion(c.quaternion.clone().invert())
     this.key.intensity = 4.6 * dim
     this.sky.intensity = 1.25 * dim

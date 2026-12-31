@@ -1,4 +1,16 @@
-import { minX, maxX, minZ, maxZ, nearby, outside, sealed, overlaps, indoors, ground } from './arena.js'
+import {
+  minX,
+  maxX,
+  minZ,
+  maxZ,
+  nearby,
+  outside,
+  sealed,
+  overlaps,
+  beside,
+  indoors,
+  ground,
+} from './arena.js'
 export {
   minX,
   maxX,
@@ -16,6 +28,8 @@ export {
   indoors,
   overlaps,
   rayWall,
+  halls,
+  hallOf,
   library,
   fragile,
   pack,
@@ -107,7 +121,8 @@ export function free(x, z, r = 0.46, y = 0, extra = []) {
   return !sealed(x, z, r) && !extra.some((b) => y >= (b.base || 0) && y < b.h && overlaps(b, x, z, r))
 }
 const bodyHeight = 1.98,
-  stepHeight = 0.24
+  stepHeight = 0.24,
+  skin = 0.002 // Left between a body and the wall it slides along. Snapshots round to millimetres.
 export const SMASH = 5.5 // Metres per second needed to go through glass instead of stopping at it
 // Return the gap containing the player's feet. Sweep between its floor and
 // ceiling, so jumps and long falls can't tunnel through thin floor slabs.
@@ -142,8 +157,47 @@ export function move(p, dx, dz, r = 0.46, extra = [], dash = !p.ground) {
     p.z = z
     if (p.ground && Math.abs(space.floor - p.y) <= stepHeight) p.y = space.floor
   }
-  if (dx) axis(p.x + dx, p.z)
-  if (dz) axis(p.x, p.z + dz)
+  const { x, z } = p,
+    far = Math.hypot(dx, dz),
+    gone = () => Math.hypot(p.x - x, p.z - z)
+  // Walls at an angle to the map can stop both of those. Slide along such a wall instead of sticking to it.
+  function slide(from, part = 1) {
+    let [u, v] = [x + dx * part, z + dz * part]
+    const inTheWay = (b) =>
+      b.h > p.y + (p.ground && b.type === 'tread' ? stepHeight : 0.00051) &&
+      (b.base || 0) < p.y + bodyHeight &&
+      !(dash && b.type === 'glass') &&
+      overlaps(b, u, v, r)
+    for (let i = 0; i < 4; i++) {
+      // Out of the deepest one first. The rest of a wall built from several pieces is cleared along with it.
+      let out,
+        most = 0
+      for (const list of [nearby(u, v), extra])
+        for (const b of list) {
+          if (!inTheWay(b)) continue
+          const spot = beside(b, u, v, r + skin, from),
+            depth = Math.hypot(spot[0] - u, spot[1] - v)
+          if (depth <= most) continue
+          most = depth
+          out = spot
+        }
+      if (!out) break
+      ;[u, v] = out
+    }
+    const reach = Math.hypot(u - x, v - z)
+    if (reach > gone() && reach <= far) axis(u, v)
+  }
+  if (dx) axis(x + dx, z)
+  if (dz) axis(p.x, z + dz)
+  const straight = gone(),
+    stuck = () => gone() === straight
+  if (straight < far / 2) {
+    slide()
+    // Close to a corner the nearest way out can lead around it, which is too far for one step. Go back through the face
+    // they came from or take half a step.
+    if (stuck()) slide([x, z])
+    if (stuck()) slide(null, 0.5)
+  }
   if (!dash) return
   for (const o of extra)
     if (o.type === 'glass' && p.y < o.h && p.y + bodyHeight > o.base && overlaps(o, p.x, p.z, r))

@@ -278,7 +278,7 @@ const ctrlRows = (mission) => [
   ['V / RMB', 'Hold to aim'],
   ['Shift', 'Sprint'],
   ['Space', 'Jump / brake'],
-  ['Shift + Space', 'Crash through a library window'],
+  ['Shift + Space', 'Crash through a Gorgas or AOII window'],
   ['Ctrl / C', 'Crouch'],
   ['1 2 3', 'Rifle / sniper / pistol'],
   ['R', 'Reload'],
@@ -569,7 +569,7 @@ function drawOrders() {
   if (!active) {
     html(
       'orders',
-      '<h3>Control terminals</h3><p>Hold E at a terminal for 8 seconds to secure a checkpoint. Each checkpoint earns one point per second. Reach 600 points, lead at seven minutes, or eliminate a team with no checkpoints.</p><p>Collect ammo with B or update your equipment with L at a friendly terminal. Gold steps mark stairs. Walk up to reach the second floor. During a match, click the map to direct teammates.</p><p>Gorgas Library is open on every floor. Shoot out its lights and windows.</p>' +
+      '<h3>Control terminals</h3><p>Hold E at a terminal for 8 seconds to secure a checkpoint. Each checkpoint earns one point per second. Reach 600 points, lead at seven minutes, or eliminate a team with no checkpoints.</p><p>Collect ammo with B or update your equipment with L at a friendly terminal. Gold steps mark stairs. Walk up to reach the second floor. During a match, click the map to direct teammates.</p><p>Gorgas Library and the Alpha Omicron Pi house are open on every floor. Shoot out their lights and windows.</p>' +
         btn('close', 'Back to play', true),
     )
     return
@@ -1093,7 +1093,7 @@ function scores(s) {
     '</div>'
   )
 }
-// Library windows and lights breaking around you. A blast takes out many at once, so only the closest few are heard.
+// Windows and lights breaking around you. A blast takes out many at once, so only the closest few are heard.
 function crashes(list, me) {
   for (const f of list.sort((a, b) => distance(a, me) - distance(b, me)).slice(0, 4)) {
     const d = distance(f, me),

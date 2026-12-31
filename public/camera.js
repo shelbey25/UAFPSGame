@@ -1,5 +1,5 @@
 import * as T from './three.module.js'
-import { airChunk, insideChunk, shared } from './gorgas-finishes.js'
+import { airChunk, here, insideChunk } from './interior-finishes.js'
 import { breakup } from './materials.js'
 import { Xray } from './xray.js'
 
@@ -27,8 +27,8 @@ const common = `
     return step(coord.z-.00013,z);
   }
 `
-// People, weapons and gadgets are lit for the open air. Inside the library they only get the light of the room they
-// are in. Its own surfaces write an alpha of two, because they have taken that light already.
+// People, weapons and gadgets are lit for the open air. Inside a building that is open on every floor they only get
+// the light of the room they are in. Its own surfaces write an alpha of two, because they have taken that light already.
 const indoor =
   common +
   airChunk +
@@ -181,7 +181,7 @@ const finish =
     float direct=visibility((shadowVP*vec4(world,1.)).xyz);
     // Even in the shade people darken the ground a little, or they would seem to float.
     float shade=.184;
-    // Nobody in the library may show on the outside of its walls, not even the end of a gun held against one.
+    // Nobody in such a building may show on the outside of its walls, not even the end of a gun held against one.
     if(within(inFrame(lifted+sun*(p.z-first)*${(FAR - NEAR).toFixed(1)}),.4)>0.){
       shade=0.;
       direct*=step(0.,dot(face,sun));
@@ -455,9 +455,9 @@ export class Optics {
       })
     this.extract = pass(brightPass)
     this.adapt = pass(adaptation)
-    this.indoor = pass(indoor, shared)
+    this.indoor = pass(indoor, here)
     this.atmosphere = pass(volume)
-    this.grade = pass(finish, shared)
+    this.grade = pass(finish, here)
     this.quad = new T.Mesh(new T.PlaneGeometry(2, 2), this.grade)
     this.quad.frustumCulled = false
     this.post = new T.Scene()
@@ -528,8 +528,8 @@ export class Optics {
     u.bloom.value = settings.bloom ?? 1
     u.clarity.value = settings.quality === 1 ? 0.18 : 0.53
     u.grain.value = (time * 17) % 64
-    // The air in the library is clear.
-    u.fog.value = (settings.fog ?? 1) * (1 - 0.85 * shared.indoors.value)
+    // The air in these buildings is clear.
+    u.fog.value = (settings.fog ?? 1) * (1 - 0.85 * here.indoors.value)
     const spread = (time - this.burst) / 0.7,
       wave = u.shock.value
     u.front.value.z = 0
@@ -544,7 +544,7 @@ export class Optics {
     u.resetEye.value = this.cut ? 1 : 0
     u.elapsed.value = dt
     u.frame.value = this.scene.texture
-    const { x, y } = shared.site.value
+    const { x, y } = here.site.value
     if (this.rooms && !thermal && Math.hypot(c.position.x - x, c.position.z - y) < 110) {
       this.quad.material = this.indoor
       r.setRenderTarget(this.rooms)

@@ -1,67 +1,28 @@
-// Surfaces inside the library: every texture is drawn here, after the photographs, and the materials take their
-// light from the volume in gorgas-light.js instead of the open sky.
+// Surfaces inside the buildings that are open on every floor. Every texture is drawn here, after photographs, and
+// the materials take their light from the volume in interior-light.js instead of the open sky.
 import * as T from './three.module.js'
+import { covers, tile } from './blueprint.js'
 import { breakup, scanned, texture } from './materials.js'
-import { glow, from, volume } from './gorgas-light.js'
-import { footprints, lamps, levels, openings, outdoors, parts, roof, tile } from './gorgas.js'
+import { cell, slices } from './interior-light.js'
 import { rng } from './random.js'
 
-const { u: U, v: V, cell, nu, nv, slices } = volume
-const count = levels.length
-const n = (x) => (Number.isInteger(x) ? x + '.' : String(+x.toFixed(4))),
-  vec = (list) => `vec${list.length}(${list.map(n).join()})`
-
-// ---- The light volume ------------------------------------------------------------------------------------
-function field(array) {
-  const t = new T.Data3DTexture(new Uint16Array(array.length), nu, nv, slices * count)
-  t.format = T.RGBAFormat
-  t.type = T.HalfFloatType
-  t.minFilter = t.magFilter = T.LinearFilter
-  t.unpackAlignment = 1
-  return t
-}
-export const shared = {
-  glowMap: { value: field(glow) },
-  fromMap: { value: field(from) },
-  // Where the library stands: x, z, and the cosine and sine of its turn. Out of reach until it is built.
-  site: { value: new T.Vector4(1e5, 1e5, 1, 0) },
-  flicker: { value: 1 },
-  indoors: { value: 0 }, // How far the camera has come inside, 0 to 1
-  burst: { value: new T.Vector4() }, // Muzzle flash or explosion: where it is and how bright
-  breakup: { value: breakup },
-}
-// Copy the changed parts of the light volume to the graphics card.
-export function upload(parts) {
-  for (const [t, array] of [
-    [shared.glowMap.value, glow],
-    [shared.fromMap.value, from],
-  ]) {
-    const out = t.image.data
-    for (const { level, box } of parts)
-      for (let s = level * slices; s < (level + 1) * slices; s++)
-        for (let j = box[2]; j <= box[3]; j++) {
-          const row = (s * nv + j) * nu
-          for (let i = (row + box[0]) * 4; i < (row + box[1] + 1) * 4; i++)
-            out[i] = T.DataUtils.toHalfFloat(array[i])
-        }
-    t.needsUpdate = parts.length > 0
-  }
-}
-// Everything a shader needs to look the light up. Positions are in the building's frame: east, up, south.
-const pick = (list) =>
-  list.map((v, k) => (k < count - 1 ? `y<${n(levels[k + 1].y - 0.15)}?${n(v)}:` : n(v))).join('')
+// ---- What a shader needs to look the light up ------------------------------------------------------------
+// Positions are in the building's frame: right, up, out of the front. Up to four floors, listed from the bottom.
+const ROOMS = 24, // Rectangles that make up the floors
+  WAYS = 14, // Doorways to the outside
+  NEVER = 1e4
 export const airChunk = `
   uniform highp sampler3D glowMap, fromMap;
-  uniform vec4 site, burst;
-  uniform float flicker;
+  uniform vec4 site, burst, floors, ceilings, volume;
+  uniform float flicker, tiers;
   vec3 inFrame(vec3 w){ vec2 d=w.xz-site.xy; return vec3(d.x*site.z-d.y*site.w,w.y,d.x*site.w+d.y*site.z); }
   vec3 turnIn(vec3 d){ return vec3(d.x*site.z-d.z*site.w,d.y,d.x*site.w+d.z*site.z); }
-  float floorOf(float y){ return ${pick(levels.map((l) => l.y))}; }
-  float ceilingOf(float y){ return ${pick(levels.map((l) => l.ceiling))}; }
-  float storeyOf(float y){ return ${pick(levels.map((_, k) => k))}; }
+  float floorOf(float y){ return y<floors.y-.15?floors.x:y<floors.z-.15?floors.y:y<floors.w-.15?floors.z:floors.w; }
+  float ceilingOf(float y){ return y<floors.y-.15?ceilings.x:y<floors.z-.15?ceilings.y:y<floors.w-.15?ceilings.z:ceilings.w; }
+  float storeyOf(float y){ return y<floors.y-.15?0.:y<floors.z-.15?1.:y<floors.w-.15?2.:3.; }
   vec3 berth(vec3 p){
-    float low=floorOf(p.y), s=clamp((p.y-low)/(ceilingOf(p.y)-low)*${n(slices)},.5,${n(slices - 0.5)});
-    return vec3((p.x-(${n(U)}))/${n(nu * cell)},(p.z-(${n(V)}))/${n(nv * cell)},(storeyOf(p.y)*${n(slices)}+s)/${n(slices * count)});
+    float low=floorOf(p.y), s=clamp((p.y-low)/(ceilingOf(p.y)-low)*${slices}.,.5,${slices - 0.5});
+    return vec3((p.xz-volume.xy)/volume.zw,(storeyOf(p.y)*${slices}.+s)/tiers);
   }
   vec3 airLight(vec3 p){
     vec4 a=texture(glowMap,berth(p));
@@ -70,29 +31,22 @@ export const airChunk = `
   }
 `
 // For whole-screen passes: how far inside the building a point is, 0 outdoors to 1. Fades near open doors.
-const rects = footprints.flat(),
-  first = footprints.map((_, k) => footprints.slice(0, k).flat().length),
-  ways = openings
-    .filter((o) => ['brick', 'stone'].includes(o.look))
-    .map((o) => {
-      const mid = (o.n0 + o.n1) / 2
-      return o.along === 'u' ? [o.at, o.w / 2, mid, 0.1, o.level] : [mid, 0.1, o.at, o.w / 2, o.level]
-    })
 export const insideChunk = `
+  uniform vec4 block, rects[${ROOMS}], ways[${WAYS}];
+  uniform vec2 tall;
+  uniform float wayFloor[${WAYS}];
+  uniform int starts[5], wayCount;
   float within(vec3 p,float pad){
-    if(abs(p.x)>40.||p.z<-27.||p.z>22.||p.y<${n(levels[0].y - 0.2)}||p.y>${n(roof)})return 0.;
-    const vec4 rects[${rects.length}]=vec4[](${rects.map(vec).join()});
-    int k=int(storeyOf(p.y)), a=k==0?0:k==1?${first[1]}:k==2?${first[2]}:${first[3]}, b=k==0?${first[1]}:k==1?${first[2]}:k==2?${first[3]}:${rects.length};
+    if(p.x<block.x||p.x>block.y||p.z<block.z||p.z>block.w||p.y<tall.x||p.y>tall.y)return 0.;
+    int k=int(storeyOf(p.y));
     float room=0.;
-    for(int i=a;i<b;i++){
+    for(int i=starts[k];i<starts[k+1];i++){
       vec4 r=rects[i];
       room=max(room,step(r.x-pad,p.x)*step(p.x,r.y+pad)*step(r.z-pad,p.z)*step(p.z,r.w+pad));
     }
     if(room<.5)return 0.;
-    const vec4 ways[${ways.length}]=vec4[](${ways.map((w) => vec(w.slice(0, 4))).join()});
-    const float on[${ways.length}]=float[](${ways.map((w) => n(w[4])).join()});
-    for(int i=0;i<${ways.length};i++){
-      if(abs(on[i]-float(k))>.5)continue;
+    for(int i=0;i<wayCount;i++){
+      if(abs(wayFloor[i]-float(k))>.5)continue;
       vec2 d=max(abs(p.xz-ways[i].xz)-ways[i].yw,0.);
       room=min(room,smoothstep(.1,2.4,length(d)));
     }
@@ -100,13 +54,83 @@ export const insideChunk = `
   }
   float within(vec3 p){ return within(p,.02); }
 `
+const field = (array, nu, nv, count) => {
+  const t = new T.Data3DTexture(new Uint16Array(array.length), nu, nv, slices * count)
+  t.format = T.RGBAFormat
+  t.type = T.HalfFloatType
+  t.minFilter = t.magFilter = T.LinearFilter
+  t.unpackAlignment = 1
+  return t
+}
+function survey(plan, { glow, from }) {
+  const { levels, footprints, openings, roof, block } = plan,
+    { u, v, nu, nv } = plan.air
+  const four = (pick) => new T.Vector4(...[0, 1, 2, 3].map((k) => (levels[k] ? pick(levels[k]) : NEVER)))
+  const ways = openings
+    .filter((o) => ['brick', 'stone'].includes(o.look))
+    .map((o) => {
+      const mid = (o.n0 + o.n1) / 2
+      return o.along === 'u' ? [o.at, o.w / 2, mid, 0.1, o.level] : [mid, 0.1, o.at, o.w / 2, o.level]
+    })
+  const list = (rows, room, size) => {
+    if (rows.length > room) throw Error(`Make room for ${rows.length} in the indoor shaders`)
+    const out = new Float32Array(room * size)
+    rows.forEach((row, i) => out.set(row, i * size))
+    return out
+  }
+  const first = footprints.map((_, k) => footprints.slice(0, k).flat().length),
+    rects = footprints.flat()
+  return {
+    glowMap: { value: field(glow, nu, nv, levels.length) },
+    fromMap: { value: field(from, nu, nv, levels.length) },
+    // Where the building stands: x, z, and the cosine and sine of its turn. Out of reach until it is built.
+    site: { value: new T.Vector4(1e5, 1e5, 1, 0) },
+    floors: { value: four((l) => l.y) },
+    ceilings: { value: four((l) => l.ceiling) },
+    volume: { value: new T.Vector4(u, v, nu * cell, nv * cell) },
+    tiers: { value: slices * levels.length },
+    flicker: { value: 1 },
+    indoors: { value: 0 }, // How far the camera has come inside, 0 to 1
+    burst: { value: new T.Vector4() }, // Muzzle flash or explosion: where it is and how bright
+    block: { value: new T.Vector4(...block) },
+    tall: { value: new T.Vector2(levels[0].y - 0.2, roof) },
+    rects: { value: list(rects, ROOMS, 4) },
+    starts: { value: [0, 1, 2, 3, 4].map((k) => first[k] ?? rects.length) },
+    ways: {
+      value: list(
+        ways.map((w) => w.slice(0, 4)),
+        WAYS,
+        4,
+      ),
+    },
+    wayFloor: {
+      value: list(
+        ways.map((w) => [w[4]]),
+        WAYS,
+        1,
+      ),
+    },
+    wayCount: { value: ways.length },
+    breakup: { value: breakup },
+  }
+}
+// The same values for whatever covers the whole screen, taken from the building nearest to the camera.
+export const here = Object.fromEntries(
+  (
+    'glowMap fromMap site floors ceilings volume tiers flicker indoors burst block tall rects starts ways ' +
+    'wayFloor wayCount breakup'
+  )
+    .split(' ')
+    .map((name) => [name, { value: null }]),
+)
+export function adopt(shared) {
+  for (const name in here) here[name].value = shared[name].value
+}
 
 // ---- Ground maps: soft shade under walls and furniture, what stands in the way of reflections, and the lamps
 // Red darkens the floor, green the ceiling. Blue is the height of whatever stands there and alpha marks the spot.
-const TEXEL = 0.1,
-  mw = Math.round((nu * cell) / TEXEL),
-  mh = Math.round((nv * cell) / TEXEL)
-function smear(src, r) {
+const TEXEL = 0.1
+function smear(src, r, mw, mh) {
   const out = new Float32Array(src.length),
     pass = (a, b, w, h, step, line) => {
       for (let j = 0; j < h; j++) {
@@ -133,73 +157,10 @@ const weight = {
   slab: 0,
   rail: 0.2,
   kick: 0.5,
-}
-export const groundMaps = levels.map(({ y, ceiling }, k) => {
-  const low = new Float32Array(mw * mh),
-    tall = new Float32Array(mw * mh),
-    high = new Float32Array(mw * mh)
-  for (const p of parts) {
-    if (p.y1 < y + 0.03 || p.y0 > ceiling - 0.1) continue
-    const w = weight[p.look] ?? 1
-    if (!w) continue
-    const [i0, i1] = [p.u0, p.u1].map((u) => Math.round((u - U) / TEXEL)),
-      [j0, j1] = [p.v0, p.v1].map((v) => Math.round((v - V) / TEXEL))
-    for (let j = Math.max(0, j0); j < Math.min(mh, Math.max(j1, j0 + 1)); j++)
-      for (let i = Math.max(0, i0); i < Math.min(mw, Math.max(i1, i0 + 1)); i++) {
-        const c = j * mw + i
-        if (p.y0 < y + 0.1) {
-          low[c] = Math.max(low[c], w)
-          if (p.look !== 'seat') high[c] = Math.max(high[c], Math.min(1, (p.y1 - y) / (ceiling - y)))
-        }
-        if (p.y1 > ceiling - 0.1) tall[c] = 1
-      }
-  }
-  // A tight dark line where things meet the floor, inside a wide soft one.
-  const wide = smear(smear(low, 5), 5),
-    tight = smear(smear(low, 1), 1),
-    above = smear(smear(tall, 4), 4),
-    data = new Uint8Array(mw * mh * 4)
-  for (let c = 0; c < mw * mh; c++) {
-    data[c * 4] = 255 * (1 - Math.min(1, 0.42 * wide[c] + 0.38 * tight[c]))
-    data[c * 4 + 1] = 255 * (1 - 0.5 * above[c])
-    data[c * 4 + 2] = 255 * high[c]
-    data[c * 4 + 3] = high[c] && 255
-  }
-  const shade = new T.DataTexture(data, mw, mh, T.RGBAFormat)
-  shade.minFilter = T.LinearMipmapLinearFilter
-  shade.magFilter = T.LinearFilter
-  shade.generateMipmaps = true
-  shade.needsUpdate = true
-  const mirror = new T.DataTexture(new Uint8Array(mw * mh), mw, mh, T.RedFormat)
-  mirror.minFilter = T.LinearMipmapLinearFilter
-  mirror.magFilter = T.LinearFilter
-  mirror.generateMipmaps = true
-  mirror.anisotropy = 16
-  mirror.unpackAlignment = 1
-  return { shade, mirror }
-})
-// Draw the working lamps of one floor into the picture its polished floors reflect.
-export function drawLamps(k, broken) {
-  const { mirror } = groundMaps[k],
-    { data } = mirror.image
-  data.fill(0)
-  for (const [i, l] of lamps.entries()) {
-    if (
-      i >= outdoors ||
-      l.level !== k ||
-      !l.power ||
-      broken?.[l.id] ||
-      l.kind === 'exit' ||
-      l.kind === 'sconce'
-    )
-      continue
-    const [u0, u1, v0, v1] = l.box
-    const [i0, i1] = [u0, u1].map((u) => Math.round((u - U) / TEXEL)),
-      [j0, j1] = [v0, v1].map((v) => Math.round((v - V) / TEXEL))
-    for (let j = j0; j < Math.max(j1, j0 + 2); j++)
-      for (let a = i0; a < Math.max(i1, i0 + 2); a++) data[j * mw + a] = 255 * Math.min(1, l.power)
-  }
-  mirror.needsUpdate = true
+  curb: 0.4,
+  railing: 0.15,
+  deck: 0,
+  bar: 0,
 }
 
 // ---- Textures --------------------------------------------------------------------------------------------
@@ -383,6 +344,84 @@ const polished = tiled(1024, (g, w, h) => {
   g.lineWidth = 3
   g.strokeRect(0, 0, w, h)
 })
+// Square tiles laid `n` to a side. `shade` returns the hue, saturation and lightness of each one.
+const laid = (seed, size, n, grout, gap, shade, grit = 0.2) =>
+  tiled(size, (g, w, h) => {
+    const random = rng(seed),
+      q = w / n
+    g.fillStyle = grout
+    g.fillRect(0, 0, w, h)
+    for (let i = 0; i < n; i++)
+      for (let j = 0; j < n; j++) {
+        const [hue, sat, light] = shade(random, i, j),
+          sheen = g.createLinearGradient(i * q, j * q, (i + 1) * q, (j + 1) * q)
+        sheen.addColorStop(0, hsl(hue, sat, light * (1.03 + random() * 0.05)))
+        sheen.addColorStop(1, hsl(hue, sat, light * (0.94 + random() * 0.05)))
+        g.fillStyle = sheen
+        g.fillRect(i * q + gap / 2, j * q + gap / 2, q - gap, q - gap)
+      }
+    if (grit) speckle(g, w, h, random, size * 7, size / 380, ['#00000090', '#ffffffa0'], grit)
+  })
+const taupe = laid(27, 1024, 4, '#6d6457', 5, (random) => [34 + random() * 5, 14, 52 + random() * 7], 0.22),
+  quarry = laid(28, 512, 6, '#5a4a40', 6, (random) => [13 + random() * 5, 34, 32 + random() * 7], 0.2),
+  mosaic = laid(29, 512, 16, '#a9a59b', 4, (random, i, j) =>
+    i % 4 === 1 && j % 4 === 1 ? [210, 14, 34] : [44, 12, 86 + random() * 7],
+  )
+// Plain wool carpet, and the faded rugs that lie in the sitting rooms. A rug fills its texture once.
+const plush = tiled(512, (g, w, h) => {
+  const random = rng(30)
+  g.fillStyle = '#c3b69e'
+  g.fillRect(0, 0, w, h)
+  speckle(g, w, h, random, 21000, 2.2, ['#a5977e', '#dccfb8', '#b5a78e', '#8f8169'], 0.36)
+})
+const rug = texture(1024, 720, (g, w, h) => {
+  const random = rng(31)
+  g.fillStyle = '#d3c8b4'
+  g.fillRect(0, 0, w, h)
+  for (const [inset, wide, tone] of [
+    [16, 5, '#a59a86'],
+    [30, 34, '#beb29c'],
+    [72, 4, '#a59a86'],
+  ]) {
+    g.strokeStyle = tone
+    g.lineWidth = wide
+    const m = inset + wide / 2
+    g.strokeRect(m, m, w - 2 * m, h - 2 * m)
+  }
+  // A trellis of worn medallions, half gone
+  g.lineWidth = 3
+  for (let i = 0; i <= 14; i++)
+    for (let j = 0; j <= 9; j++) {
+      const x = 92 + i * 60,
+        y = 92 + j * 60 + (i % 2) * 30
+      if (y > h - 92) continue
+      g.globalAlpha = 0.12 + random() * 0.38
+      g.strokeStyle = i % 2 ? '#8e8371' : '#9a8d78'
+      g.beginPath()
+      g.ellipse(x, y, 25, 27, 0, 0, 7)
+      g.stroke()
+      g.beginPath()
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4
+        g.moveTo(x + Math.cos(a) * 6, y + Math.sin(a) * 6)
+        g.lineTo(x + Math.cos(a) * 17, y + Math.sin(a) * 17)
+      }
+      g.stroke()
+    }
+  g.globalAlpha = 1
+  for (let i = 0; i < 90; i++) {
+    const x = random() * w,
+      y = random() * h,
+      r = 30 + random() * 120,
+      worn = g.createRadialGradient(x, y, 0, x, y, r)
+    worn.addColorStop(0, 'rgba(218,208,190,.4)')
+    worn.addColorStop(1, 'rgba(218,208,190,0)')
+    g.fillStyle = worn
+    g.fillRect(x - r, y - r, 2 * r, 2 * r)
+  }
+  speckle(g, w, h, random, 42000, 2, ['#8f836e', '#e8dfcf', '#b7ab95'], 0.26)
+})
+rug.anisotropy = 8
 // The commons armchairs: a loud woven abstract in red, gold, teal and violet on black.
 export const tapestry = tiled(512, (g, w, h) => {
   const random = rng(5150)
@@ -886,6 +925,166 @@ print('poster1', 192, 288, (g, w, h) => {
   caption(g, 'FINALS WEEK', w / 2, 40, 27, '#f7f1e3', { width: 170 })
   caption(g, 'OPEN 24 HOURS', w / 2, 252, 20, '#f7f1e3', { width: 170 })
 })
+// ---- The Alpha Omicron Pi house: a wall of small oval portraits, roses, art and a slide for the chapter meeting
+const greek = 'ΑΟΠ'
+print('composite', 448, 288, (g, w, h) => {
+  const random = rng(1897)
+  g.fillStyle = '#f3efe6'
+  g.fillRect(0, 0, w, h)
+  caption(g, 'ALPHA OMICRON PI', w / 2, 18, 16, '#7b1428', { font: serif })
+  const portrait = (x, y, s) => {
+    g.save()
+    g.translate(x, y)
+    g.scale(s, s)
+    g.beginPath()
+    g.ellipse(0, 0, 9, 11.5, 0, 0, 7)
+    g.fillStyle = '#c9cdd3'
+    g.fill()
+    g.clip()
+    const hair = [hsl(28, 45, 22), hsl(38, 52, 52), hsl(20, 30, 12), hsl(16, 56, 32)][
+        Math.floor(random() * 4)
+      ],
+      skin = hsl(24, 40, 38 + random() * 38)
+    g.fillStyle = hair
+    g.beginPath()
+    g.ellipse(0, -0.5, 6.2, 8.4, 0, 0, 7)
+    g.fill()
+    g.fillStyle = '#16171b'
+    g.beginPath()
+    g.ellipse(0, 13, 9, 7, 0, 0, 7)
+    g.fill()
+    g.fillStyle = skin
+    g.beginPath()
+    g.ellipse(0, -1, 3.9, 5.2, 0, 0, 7)
+    g.fill()
+    g.restore()
+  }
+  for (let j = 0; j < 8; j++)
+    for (let i = 0; i < 17; i++) if (j > 1 || Math.abs(i - 8) > 3) portrait(24 + i * 25, 50 + j * 29.5, 1)
+  g.fillStyle = '#7b1428'
+  g.fillRect(150, 42, 148, 36)
+  caption(g, greek, w / 2, 61, 28, '#f1d9a0', { font: serif })
+})
+print('roses', 192, 256, (g, w, h) => {
+  const random = rng(24)
+  g.fillStyle = '#e9e2d2'
+  g.fillRect(0, 0, w, h)
+  for (let i = 0; i < 46; i++) {
+    g.fillStyle = hsl(96 + random() * 30, 26 + random() * 16, 24 + random() * 20, 0.8)
+    g.save()
+    g.translate(30 + random() * 132, 50 + random() * 150)
+    g.rotate(random() * 6)
+    g.beginPath()
+    g.ellipse(0, 0, 18, 7, 0, 0, 7)
+    g.fill()
+    g.restore()
+  }
+  for (const [x, y, r] of [
+    [70, 86, 34],
+    [124, 110, 31],
+    [84, 148, 36],
+    [136, 172, 26],
+    [50, 196, 24],
+    [110, 62, 22],
+  ]) {
+    for (let k = 0; k < 7; k++) {
+      g.fillStyle = hsl(350 + random() * 9, 66, 25 + k * 4.4)
+      g.beginPath()
+      g.ellipse(
+        x + (random() - 0.5) * r * 0.3,
+        y + (random() - 0.5) * r * 0.3,
+        r * (1 - k * 0.13),
+        r * (0.9 - k * 0.12),
+        random() * 3,
+        0,
+        7,
+      )
+      g.fill()
+    }
+  }
+})
+print('slide', 400, 250, (g, w, h) => {
+  const back = g.createLinearGradient(0, 0, w, h)
+  back.addColorStop(0, '#a31f3a')
+  back.addColorStop(1, '#6e1125')
+  g.fillStyle = back
+  g.fillRect(0, 0, w, h)
+  g.fillStyle = '#ffffff16'
+  g.beginPath()
+  g.arc(330, 60, 120, 0, 7)
+  g.fill()
+  caption(g, greek, 62, 50, 44, '#f6e3b4', { font: serif })
+  caption(g, 'Chapter Meeting', 240, 50, 27, '#fff', { font: serif })
+  g.fillStyle = '#f6e3b4'
+  g.fillRect(28, 82, 344, 2)
+  for (const [i, line] of [
+    'Welcome and roll call',
+    'Philanthropy week',
+    'Study hours',
+    'Bid Day committee',
+    'Dinner at 5:30',
+  ].entries()) {
+    g.beginPath()
+    g.arc(42, 110 + i * 27, 4, 0, 7)
+    g.fill()
+    caption(g, line, 60, 111 + i * 27, 18, '#fff', { align: 'left', bold: false })
+    g.fillStyle = '#f6e3b4'
+  }
+})
+print('crest', 160, 160, (g, w, h) => {
+  g.fillStyle = '#7b1428'
+  g.fillRect(0, 0, w, h)
+  g.strokeStyle = '#e2c484'
+  g.lineWidth = 4
+  g.beginPath()
+  g.arc(w / 2, h / 2, 68, 0, 7)
+  g.stroke()
+  g.lineWidth = 1.5
+  g.beginPath()
+  g.arc(w / 2, h / 2, 60, 0, 7)
+  g.stroke()
+  caption(g, greek, w / 2, h / 2 + 2, 48, '#eed39a', { font: serif })
+  caption(g, '1897', w / 2, 122, 15, '#eed39a', { font: serif })
+})
+print('sunshine', 192, 256, (g, w, h) => {
+  g.fillStyle = '#f7ead9'
+  g.fillRect(0, 0, w, h)
+  g.fillStyle = '#eeb45c'
+  g.beginPath()
+  g.arc(w / 2, 96, 42, 0, 7)
+  g.fill()
+  g.strokeStyle = '#eeb45c'
+  g.lineWidth = 6
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2
+    g.beginPath()
+    g.moveTo(w / 2 + Math.cos(a) * 54, 96 + Math.sin(a) * 54)
+    g.lineTo(w / 2 + Math.cos(a) * 72, 96 + Math.sin(a) * 72)
+    g.stroke()
+  }
+  for (const [i, t] of ['hello', 'sunshine'].entries())
+    caption(g, t, w / 2, 198 + i * 28, 30, '#b85a5e', { font: 'Georgia,serif', bold: i > 0 })
+})
+print('pastel', 192, 256, (g, w, h) => {
+  const random = rng(77)
+  g.fillStyle = '#f3ece2'
+  g.fillRect(0, 0, w, h)
+  for (let i = 0; i < 15; i++) {
+    g.fillStyle = ['#e8b3b1', '#a9c3cf', '#e6cf9e', '#c4b5d2', '#b5c9ab', '#d98f93'][i % 6]
+    g.globalAlpha = 0.72
+    g.beginPath()
+    g.ellipse(random() * w, random() * h, 22 + random() * 46, 14 + random() * 38, random() * 3, 0, 7)
+    g.fill()
+  }
+  g.globalAlpha = 0.8
+  g.strokeStyle = '#6b6058'
+  g.lineWidth = 2
+  g.beginPath()
+  g.moveTo(20, 220)
+  g.bezierCurveTo(60, 90, 120, 240, 172, 40)
+  g.stroke()
+})
+plate('chapter', 'CHAPTER ROOM', { w: 256, h: 64, back: '#7b1428', ink: '#f1d9a0', font: serif, size: 25 })
 export const printSheet = texture(SHEET, SHEET, (g) => {
   g.fillStyle = '#fff'
   g.fillRect(0, 0, SHEET, SHEET)
@@ -916,6 +1115,9 @@ export const KIND = {
   print: 8,
   cloth: 9,
   block: 10, // Painted concrete block
+  tiles: 11, // Glazed wall tiles to shoulder height
+  grand: 12, // Tall white skirting, for rooms with a cornice of their own
+  hall: 13, // Plaster two storeys high
 }
 const vertexPars = `
   attribute vec4 look;
@@ -928,6 +1130,13 @@ const lighting = `
   {
     vec3 side=normalize(facing), at=berth(room+side*.3);
     vec4 near=texture(glowMap,at), way=texture(fromMap,at);
+    if(vLook.y>12.5){
+      // A wall that passes a floor on its way up fades from the light below it to the light above.
+      float edge=floorOf(room.y+.45), rise=smoothstep(edge-.8,edge+.4,room.y);
+      vec3 p=room+side*.3, low=berth(vec3(p.x,min(p.y,edge-.5),p.z)), high=berth(vec3(p.x,max(p.y,edge+.1),p.z));
+      near=mix(texture(glowMap,low),texture(glowMap,high),rise);
+      way=mix(texture(fromMap,low),texture(fromMap,high),rise);
+    }
     vec3 arriving=near.rgb+near.a*flicker*vec3(.93,1.,.9);
     float all=max(1e-4,dot(arriving,vec3(.2126,.7152,.0722)));
     float lean=min(.96,length(way.xyz)/all);
@@ -947,48 +1156,6 @@ const lighting = `
     reflectedLight.indirectSpecular=arriving*shut*tint*(.25*lean*shine*max(0.,dot(bent,toward))+.075*(1.-.6*material.roughness));
   }
 `
-function patch(
-  m,
-  key,
-  {
-    pars = '',
-    color,
-    rough = 'vLook.x',
-    metal = '0.',
-    cavity = '1.',
-    add = '',
-    uniforms = {},
-    head = '',
-    shift = '',
-  },
-) {
-  m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, shared, uniforms, m.userData.uniforms)
-    s.vertexShader =
-      vertexPars +
-      head +
-      s.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>\n room=transformed; facing=objectNormal; vLook=look; ${shift}`,
-      )
-    s.fragmentShader =
-      'varying vec3 room, facing; varying vec4 vLook; uniform sampler2D breakup;\nfloat cavity=1.;\n' +
-      airChunk +
-      pars +
-      s.fragmentShader
-        .replace('#include <map_fragment>', 'diffuseColor.rgb*=vColor;\n' + color)
-        .replace('#include <color_fragment>', '')
-        .replace('#include <roughnessmap_fragment>', `float roughnessFactor=${rough};`)
-        .replace('#include <metalnessmap_fragment>', `float metalnessFactor=${metal};`)
-        .replace('#include <lights_fragment_end>', `cavity=${cavity};\n` + lighting + add)
-        .replace(
-          '#include <opaque_fragment>',
-          '#include <opaque_fragment>\n gl_FragColor.a=2.; // Tells the camera this pixel is lit already.',
-        )
-  }
-  m.customProgramCacheKey = () => 'gorgas-' + key
-  return m
-}
 const base = { vertexColors: true, roughness: 1, metalness: 0, fog: false }
 // Walls, furniture and fittings. One program draws all of them.
 const roomColor = `
@@ -997,7 +1164,23 @@ const roomColor = `
   diffuseColor.rgb*=sampledDiffuseColor.rgb;
   float cloud=texture2D(breakup,(room.xz+room.yy*vec2(.7,-.6))*.21).r, grit=texture2D(breakup,vec2(room.x+room.z,room.y)*1.7).r;
   float up=vLook.z, down=vLook.w;
-  if(kind>9.5){
+  if(kind>10.5){
+    float edge=fwidth(up);
+    vec3 white=vec3(.8,.78,.73);
+    diffuseColor.rgb*=.92+.12*cloud+.04*grit;
+    if(kind<11.5){
+      vec2 tile=vec2(room.x+room.z,up)/vec2(.15,.15), w=fwidth(tile), f=abs(fract(tile)-.5);
+      vec2 joint=smoothstep(vec2(.46)-w,vec2(.5),f)*clamp(1.-2.*w,0.,1.);
+      vec3 glaze=vec3(.74,.75,.72)*(.95+.1*texture2D(breakup,floor(tile)*.37).r)*(1.-.24*max(joint.x,joint.y));
+      float cap=smoothstep(.05,.04,abs(up-1.5));
+      diffuseColor.rgb=mix(mix(glaze,diffuseColor.rgb,smoothstep(-edge,edge,up-1.5)),vec3(.3,.34,.38),cap);
+      cavity=mix(.7,1.,smoothstep(0.,.5,up))*mix(.76,1.,smoothstep(0.,.6,down));
+    }else{
+      cavity=mix(.8,1.,smoothstep(0.,.5,up))*(kind<12.5?mix(.8,1.,smoothstep(0.,.7,down)):1.);
+      float board=smoothstep(.2+edge,.2-edge,up), lip=smoothstep(.012+edge,.004,abs(up-.165));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.9,.87,.8)*(1.-.3*lip)*(.88+.8*up),board);
+    }
+  }else if(kind>9.5){
     vec2 course=vec2(room.x+room.z,room.y)/vec2(.41,.205);
     course.x+=.5*mod(floor(course.y),2.);
     vec2 w=fwidth(course), f=abs(fract(course)-.5);
@@ -1047,38 +1230,6 @@ const roomColor = `
     }
   }
 `
-export function roomMaterial(map, props = {}, options = {}) {
-  return patch(new T.MeshStandardMaterial({ ...base, map, ...props }), 'room' + (options.key || ''), {
-    color: roomColor,
-    metal: 'kind>1.5&&kind<2.5?.55:0.',
-    cavity: 'cavity',
-    // Prints light themselves by the amount given with their corners.
-    add: 'if(kind>7.5&&kind<8.5)totalEmissiveRadiance+=diffuseColor.rgb*vLook.z;',
-    ...options,
-  })
-}
-export function bookMaterial() {
-  return patch(
-    new T.MeshStandardMaterial({
-      ...base,
-      map: books,
-      normalMap: bumps,
-      normalScale: new T.Vector2(0.9, 0.9),
-      alphaTest: 0.5,
-    }),
-    'books',
-    {
-      color: `
-        vec4 sampledDiffuseColor=texture2D(map,vMapUv);
-        diffuseColor*=sampledDiffuseColor;
-        // Each shelf throws shade on the books under it.
-        cavity=mix(.34,1.,smoothstep(0.,.16,vLook.w))*mix(.7,1.,smoothstep(0.,.05,vLook.z));
-      `,
-      rough: '.62-.22*smoothstep(.0,.2,sampledDiffuseColor.r)',
-      cavity: 'cavity',
-    },
-  )
-}
 // Floors and ceilings. Polished ones mirror the lamps overhead, softened with distance and cut off by furniture.
 export const slabs = {
   polished: { map: polished, size: 3.1, tone: 0xffffff, gloss: 1.15, rough: 0.36 },
@@ -1088,9 +1239,17 @@ export const slabs = {
   carpet: { map: carpet, size: 2.3, tone: 0xffffff, gloss: 0, rough: 0.96 },
   marble: { map: marble, size: 2.4, tone: 0xffffff, gloss: 0.42, rough: 0.3 },
   wood: { scan: 'wood_floor', size: 2.6, tone: 0xc99a6c, gloss: 0.26, rough: 0.42 },
+  walnut: { scan: 'wood_floor', size: 2.6, tone: 0x6d4630, gloss: 0.36, rough: 0.36 },
+  cream: { map: plush, size: 1.6, tone: 0xffffff, gloss: 0, rough: 0.97 },
+  taupe: { map: taupe, size: 2.4, tone: 0xffffff, gloss: 0.24, rough: 0.42 },
+  quarry: { map: quarry, size: 0.92, tone: 0xffffff, gloss: 0.12, rough: 0.55 },
+  mosaic: { map: mosaic, size: 0.96, tone: 0xffffff, gloss: 0.26, rough: 0.4 },
+  rug: { map: rug, size: 1, tone: 0xffffff, gloss: 0, rough: 0.97 },
   grid: { tone: 0xc9c7c1, gloss: 0, rough: 0.95, over: 1 },
   painted: { tone: 0xcfcbbf, gloss: 0, rough: 0.8, over: 2 },
   plain: { tone: 0xded7c8, gloss: 0, rough: 0.9, over: 3 },
+  white: { tone: 0xf3f0ea, gloss: 0, rough: 0.9, over: 3 },
+  sky: { tone: 0xc2dbea, gloss: 0, rough: 0.9, over: 3 },
 }
 export const blank = texture(4, 4, (g) => {
   g.fillStyle = '#fff'
@@ -1099,7 +1258,8 @@ export const blank = texture(4, 4, (g) => {
 const slabPars = `
   uniform sampler2D shadeMap, mirrorMap;
   uniform float gloss, lampY, over;
-  vec2 mapAt(vec2 p){ return (p-vec2(${n(U)},${n(V)}))/vec2(${n(nu * cell)},${n(nv * cell)}); }
+  uniform vec4 block;
+  vec2 mapAt(vec2 p){ return (p-volume.xy)/volume.zw; }
 `
 const slabColor = `
   vec4 sampledDiffuseColor=texture2D(map,vMapUv);
@@ -1131,7 +1291,7 @@ const slabMirror = `
   if(gloss>0.){
     vec3 eye=inFrame(cameraPosition), ray=room-eye;
     float along=max(.05,length(ray.xz)), rise=lampY-room.y, tilt=atan(abs(ray.y),along);
-    vec2 way=ray.xz/along, span=vec2(${n(nu * cell)},${n(nv * cell)});
+    vec2 way=ray.xz/along, span=volume.zw;
     float tall=ceilingOf(room.y)-floorOf(room.y), shut[5];
     float reach=min(15.,rise/tan(max(.12,tilt-.12)));
     for(int k=0;k<5;k++)shut[k]=0.;
@@ -1153,35 +1313,212 @@ const slabMirror = `
       sky+=share;
     }
     float graze=pow(max(0.,1.-sin(tilt)),5.), sheen=gloss*(.06+.72*graze)*(.62+.42*cloud+.3*grit);
-    vec2 there=clamp(room.xz+way*min(6.,rise/tan(max(.05,tilt))),vec2(-39.,-26.),vec2(39.,21.));
+    vec2 there=clamp(room.xz+way*min(6.,rise/tan(max(.05,tilt))),block.xz+1.,block.yw-1.);
     vec3 air=airLight(vec3(there,room.y+1.6));
     reflectedLight.indirectSpecular+=sheen*(vec3(8.,8.1,7.2)*lampGlow+air*.06*(.4+.6*sky));
   }
 `
+
 const cache = new Map()
-export function slabMaterial(name, level) {
-  const { map, scan, size = 1, tone, gloss, rough, over = 0 } = slabs[name]
-  if (scan && !cache.has(scan)) cache.set(scan, scanned(scan))
-  const picture = scan ? cache.get(scan).map : map || blank
-  const m = new T.MeshStandardMaterial({ ...base, map: picture, color: tone, roughness: rough })
-  const heights = lamps.filter(
-    (l, i) => i < outdoors && l.level === level && !['exit', 'sconce'].includes(l.kind),
-  )
-  m.userData = {
-    size,
-    uniforms: {
-      shadeMap: { value: groundMaps[level].shade },
-      mirrorMap: { value: groundMaps[level].mirror },
-      gloss: { value: gloss },
-      over: { value: over },
-      lampY: { value: heights.reduce((sum, l) => sum + l.box[4], 0) / heights.length },
-    },
+// Everything one building needs to be drawn: the values its shaders share, its materials, and ways to keep both up
+// to date. `light` comes from interior-light.js.
+export function finishing(plan, light) {
+  const { lamps, levels, outdoors, parts } = plan,
+    { u: U, v: V, nu, nv } = plan.air
+  const shared = survey(plan, light)
+  // Copy the changed parts of the light volume to the graphics card.
+  function upload(parts) {
+    for (const [t, array] of [
+      [shared.glowMap.value, light.glow],
+      [shared.fromMap.value, light.from],
+    ]) {
+      const out = t.image.data
+      for (const { level, box } of parts)
+        for (let s = level * slices; s < (level + 1) * slices; s++)
+          for (let j = box[2]; j <= box[3]; j++) {
+            const row = (s * nv + j) * nu
+            for (let i = (row + box[0]) * 4; i < (row + box[1] + 1) * 4; i++)
+              out[i] = T.DataUtils.toHalfFloat(array[i])
+          }
+      t.needsUpdate = parts.length > 0
+    }
   }
-  return patch(m, 'slab', {
-    pars: slabPars,
-    color: slabColor,
-    rough: 'roughness*(.82+.36*grit)',
-    cavity: 'over<.5?ground.r:ground.g',
-    add: slabMirror,
+  const mw = Math.round((nu * cell) / TEXEL),
+    mh = Math.round((nv * cell) / TEXEL),
+    blur = (src, r) => smear(smear(src, r, mw, mh), r, mw, mh)
+  const groundMaps = levels.map(({ y, ceiling }) => {
+    const low = new Float32Array(mw * mh),
+      tall = new Float32Array(mw * mh),
+      high = new Float32Array(mw * mh)
+    for (const p of parts) {
+      if (p.y1 < y + 0.03 || p.y0 > ceiling - 0.1) continue
+      const w = weight[p.look] ?? 1
+      if (!w) continue
+      const [i0, i1] = [p.u0, p.u1].map((u) => Math.round((u - U) / TEXEL)),
+        [j0, j1] = [p.v0, p.v1].map((v) => Math.round((v - V) / TEXEL))
+      for (let j = Math.max(0, j0); j < Math.min(mh, Math.max(j1, j0 + 1)); j++)
+        for (let i = Math.max(0, i0); i < Math.min(mw, Math.max(i1, i0 + 1)); i++) {
+          const c = j * mw + i
+          if (p.turn && !covers(p, U + (i + 0.5) * TEXEL, V + (j + 0.5) * TEXEL)) continue
+          if (p.y0 < y + 0.1) {
+            low[c] = Math.max(low[c], w)
+            if (p.look !== 'seat') high[c] = Math.max(high[c], Math.min(1, (p.y1 - y) / (ceiling - y)))
+          }
+          if (p.y1 > ceiling - 0.1) tall[c] = 1
+        }
+    }
+    // A tight dark line where things meet the floor, inside a wide soft one.
+    const wide = blur(low, 5),
+      tight = blur(low, 1),
+      above = blur(tall, 4),
+      data = new Uint8Array(mw * mh * 4)
+    for (let c = 0; c < mw * mh; c++) {
+      data[c * 4] = 255 * (1 - Math.min(1, 0.42 * wide[c] + 0.38 * tight[c]))
+      data[c * 4 + 1] = 255 * (1 - 0.5 * above[c])
+      data[c * 4 + 2] = 255 * high[c]
+      data[c * 4 + 3] = high[c] && 255
+    }
+    const shade = new T.DataTexture(data, mw, mh, T.RGBAFormat)
+    shade.minFilter = T.LinearMipmapLinearFilter
+    shade.magFilter = T.LinearFilter
+    shade.generateMipmaps = true
+    shade.needsUpdate = true
+    const mirror = new T.DataTexture(new Uint8Array(mw * mh), mw, mh, T.RedFormat)
+    mirror.minFilter = T.LinearMipmapLinearFilter
+    mirror.magFilter = T.LinearFilter
+    mirror.generateMipmaps = true
+    mirror.anisotropy = 16
+    mirror.unpackAlignment = 1
+    return { shade, mirror }
   })
+
+  // Draw the working lamps of one floor into the picture its polished floors reflect.
+  function drawLamps(k, broken) {
+    const { mirror } = groundMaps[k],
+      { data } = mirror.image
+    data.fill(0)
+    for (const [i, l] of lamps.entries()) {
+      if (
+        i >= outdoors ||
+        l.level !== k ||
+        !l.power ||
+        broken?.[l.id] ||
+        l.kind === 'exit' ||
+        l.kind === 'sconce'
+      )
+        continue
+      const [u0, u1, v0, v1] = l.box
+      const [i0, i1] = [u0, u1].map((u) => Math.round((u - U) / TEXEL)),
+        [j0, j1] = [v0, v1].map((v) => Math.round((v - V) / TEXEL))
+      for (let j = j0; j < Math.max(j1, j0 + 2); j++)
+        for (let a = i0; a < Math.max(i1, i0 + 2); a++) data[j * mw + a] = 255 * Math.min(1, l.power)
+    }
+    mirror.needsUpdate = true
+  }
+
+  function patch(
+    m,
+    key,
+    {
+      pars = '',
+      color,
+      rough = 'vLook.x',
+      metal = '0.',
+      cavity = '1.',
+      add = '',
+      uniforms = {},
+      head = '',
+      shift = '',
+    },
+  ) {
+    m.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, shared, uniforms, m.userData.uniforms)
+      s.vertexShader =
+        vertexPars +
+        head +
+        s.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>\n room=transformed; facing=objectNormal; vLook=look; ${shift}`,
+        )
+      s.fragmentShader =
+        'varying vec3 room, facing; varying vec4 vLook; uniform sampler2D breakup;\nfloat cavity=1.;\n' +
+        airChunk +
+        pars +
+        s.fragmentShader
+          .replace('#include <map_fragment>', 'diffuseColor.rgb*=vColor;\n' + color)
+          .replace('#include <color_fragment>', '')
+          .replace('#include <roughnessmap_fragment>', `float roughnessFactor=${rough};`)
+          .replace('#include <metalnessmap_fragment>', `float metalnessFactor=${metal};`)
+          .replace('#include <lights_fragment_end>', `cavity=${cavity};\n` + lighting + add)
+          .replace(
+            '#include <opaque_fragment>',
+            '#include <opaque_fragment>\n gl_FragColor.a=2.; // Tells the camera this pixel is lit already.',
+          )
+    }
+    m.customProgramCacheKey = () => 'indoor-' + key
+    return m
+  }
+
+  function roomMaterial(map, props = {}, options = {}) {
+    return patch(new T.MeshStandardMaterial({ ...base, map, ...props }), 'room' + (options.key || ''), {
+      color: roomColor,
+      metal: 'kind>1.5&&kind<2.5?.55:0.',
+      cavity: 'cavity',
+      // Prints light themselves by the amount given with their corners.
+      add: 'if(kind>7.5&&kind<8.5)totalEmissiveRadiance+=diffuseColor.rgb*vLook.z;',
+      ...options,
+    })
+  }
+
+  function bookMaterial() {
+    return patch(
+      new T.MeshStandardMaterial({
+        ...base,
+        map: books,
+        normalMap: bumps,
+        normalScale: new T.Vector2(0.9, 0.9),
+        alphaTest: 0.5,
+      }),
+      'books',
+      {
+        color: `
+        vec4 sampledDiffuseColor=texture2D(map,vMapUv);
+        diffuseColor*=sampledDiffuseColor;
+        // Each shelf throws shade on the books under it.
+        cavity=mix(.34,1.,smoothstep(0.,.16,vLook.w))*mix(.7,1.,smoothstep(0.,.05,vLook.z));
+      `,
+        rough: '.62-.22*smoothstep(.0,.2,sampledDiffuseColor.r)',
+        cavity: 'cavity',
+      },
+    )
+  }
+
+  function slabMaterial(name, level) {
+    const { map, scan, size = 1, tone, gloss, rough, over = 0 } = slabs[name]
+    if (scan && !cache.has(scan)) cache.set(scan, scanned(scan))
+    const picture = scan ? cache.get(scan).map : map || blank
+    const m = new T.MeshStandardMaterial({ ...base, map: picture, color: tone, roughness: rough })
+    const heights = lamps.filter(
+      (l, i) => i < outdoors && l.level === level && !['exit', 'sconce'].includes(l.kind),
+    )
+    m.userData = {
+      size,
+      uniforms: {
+        shadeMap: { value: groundMaps[level].shade },
+        mirrorMap: { value: groundMaps[level].mirror },
+        gloss: { value: gloss },
+        over: { value: over },
+        lampY: { value: heights.reduce((sum, l) => sum + l.box[4], 0) / heights.length },
+      },
+    }
+    return patch(m, 'slab', {
+      pars: slabPars,
+      color: slabColor,
+      rough: 'roughness*(.82+.36*grit)',
+      cavity: 'over<.5?ground.r:ground.g',
+      add: slabMirror,
+    })
+  }
+
+  return { shared, upload, drawLamps, roomMaterial, bookMaterial, slabMaterial }
 }

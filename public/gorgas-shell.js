@@ -1,166 +1,31 @@
-// The library's outside walls, drawn from the same plan as the rooms, so every opening goes right through. The
-// street side with its limestone arcade follows a photograph. Columns, gables and roofs are in special.js.
-import * as T from './three.module.js'
-import { ease, furniture, lamps, levels, openings, outdoors, panes, parts, piers, roof } from './gorgas.js'
-import { KIND } from './gorgas-finishes.js'
-import { buried, outside, panel, roomAt, upright } from './gorgas-rooms.js'
+// What only Gorgas Library has outside: its stone and paint, the doors, and the street side with its limestone
+// arcade, which follows a photograph. Columns, gables and roofs are in special.js.
+import { sides } from './blueprint.js'
+import { furniture, lamps, outdoors, piers, roof } from './gorgas.js'
+import { KIND } from './interior-finishes.js'
+import { quarter } from './interior-draw.js'
+import { outside } from './gorgas-rooms.js'
+import { face, level } from './interior-shell.js'
 
-const sides = [-1, 1],
-  thick = 0.36,
-  inset = 0.2 // From the outer face of a wall to the glass
 const limestone = 0xe5d7bd,
   sand = 0xcfc0a5,
   masonry = 0xf3d6be,
   sunless = [1.42, 1.05, 0.86], // The street side never sees the sun, so its brick starts out brighter.
-  cream = 0xeee5cf,
   black = 0x1a1b1d
-const quarter = Math.PI / 2,
-  color = new T.Color()
-
-// A spot on a wall as seen by someone facing it: x to the right, y up and d toward them.
-export const facing = ({ along, n, at, out }) =>
-  along === 'u' ? (x, y, d) => [at + out * x, y, n + out * d] : (x, y, d) => [n + out * d, y, at - out * x]
-// Corners of a flat rectangle, and of the four faces inside a rectangular hole between two depths.
-export const flat = (p, x0, x1, y0, y1, d) => [p(x0, y0, d), p(x1, y0, d), p(x1, y1, d), p(x0, y1, d)].flat()
-export const rim = (p, x0, x1, y0, y1, d0, d1) => ({
-  left: [p(x0, y0, d1), p(x0, y0, d0), p(x0, y1, d0), p(x0, y1, d1)].flat(),
-  right: [p(x1, y0, d0), p(x1, y0, d1), p(x1, y1, d1), p(x1, y1, d0)].flat(),
-  sill: [p(x0, y0, d1), p(x1, y0, d1), p(x1, y0, d0), p(x0, y0, d0)].flat(),
-  head: [p(x0, y1, d0), p(x1, y1, d0), p(x1, y1, d1), p(x0, y1, d1)].flat(),
-})
-// Metres covered by each texture. special.js scales the brick once more.
-const span = { brick: 3.6, ashlar: 4.96, concrete: 4.4 }
-function face(b, type, c, uv, hex) {
-  if (!b.parts.has(type)) b.parts.set(type, { pos: [], uv: [], rgb: [], normals: [], indices: [] })
-  const part = b.parts.get(type),
-    start = part.pos.length / 3,
-    size = span[type] || 3
-  const [ax, ay, az] = [c[6] - c[0], c[7] - c[1], c[8] - c[2]],
-    [bx, by, bz] = [c[9] - c[3], c[10] - c[4], c[11] - c[5]]
-  const n = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx],
-    len = Math.hypot(...n) || 1
-  if (Array.isArray(hex)) color.fromArray(hex)
-  else color.set(hex)
-  part.pos.push(...c)
-  for (let i = 0; i < 4; i++) {
-    part.uv.push(uv[i * 2] / size, uv[i * 2 + 1] / size)
-    part.rgb.push(color.r, color.g, color.b)
-    part.normals.push(n[0] / len, n[1] / len, n[2] / len)
-  }
-  part.indices.push(start, start + 1, start + 2, start, start + 2, start + 3)
-}
-// Texture coordinates that carry on from one piece of wall to the next
-const upon = (c) => {
-  const wide = Math.abs(c[3] - c[0]) + Math.abs(c[6] - c[0]) > 1e-4
-  return [0, 1, 2, 3].flatMap((i) => [c[i * 3 + (wide ? 0 : 2)], c[i * 3 + 1]])
-}
-const level = (c) => [0, 1, 2, 3].flatMap((i) => [c[i * 3], c[i * 3 + 2]])
-
-// ---- Walls -----------------------------------------------------------------------------------------------
-const skins = { brick: ['brick', masonry], stone: ['ashlar', limestone], base: ['ashlar', sand] }
-const exits = openings.filter((o) => skins[o.look])
-const gaps = [
-  ...panes
-    .filter((p) => p.kind === 'sash')
-    .map(({ along, n, at, w, y0, y1, out }) => {
-      const mid = n + out * (inset - thick / 2)
-      return { along, mid, at, half: w / 2 + ease, y0: y0 - ease, y1: y1 + ease }
-    }),
-  ...exits.map(({ along, n0, n1, at, w, y0, y1 }) => ({
-    along,
-    mid: (n0 + n1) / 2,
-    at,
-    half: w / 2,
-    y0,
-    y1,
-  })),
-]
-const inGap = (u, y, v) =>
-  gaps.some(({ along, mid, at, half, y0, y1 }) => {
-    const [s, n] = along === 'u' ? [u, v] : [v, u]
-    return Math.abs(n - mid) < thick / 2 && Math.abs(s - at) < half && y > y0 && y < y1
-  })
-function walls(b) {
-  for (const p of parts) {
-    const skin = skins[p.look]
-    if (!skin) continue
-    for (const [axis, out, n, from, to] of upright(p)) {
-      const mid = (from + to) / 2,
-        y = (p.y0 + p.y1) / 2,
-        [u, v] = axis === 'u' ? [n + out * 0.04, mid] : [mid, n + out * 0.04]
-      if (buried(u, y, v) || (p.level < 4 && roomAt(p.level, u, v)) || inGap(u, y, v)) continue
-      const c = panel(axis, out, n, from, to, p.y0, p.y1),
-        north = axis === 'v' && out < 0 && skin[0] === 'brick'
-      face(b, skin[0], c, upon(c), north ? sunless : skin[1])
-    }
-  }
-}
-
-// ---- Windows: stone sill, wooden casing and reveals, the inner half drawn with the room behind it ---------
-const paint = [0, 0xd6d0c3, 0xddd7ca, 0xd2cab9]
-function sashes(b, floors) {
-  for (const p of panes) {
-    if (p.kind !== 'sash') continue
-    const at = facing(p),
-      { along, w, y0, y1, out } = p,
-      [x, low, high] = [w / 2 + ease, y0 - ease, y1 + ease],
-      [type, tone] = skins[p.look]
-    const ring = (q, d, draw) => {
-      draw(flat(q, -x, -w / 2, low, high, d))
-      draw(flat(q, w / 2, x, low, high, d))
-      draw(flat(q, -w / 2, w / 2, low, y0, d))
-      draw(flat(q, -w / 2, w / 2, y1, high, d))
-      Object.values(rim(q, -w / 2, w / 2, y0, y1, 0, d)).forEach(draw)
-    }
-    const { left, right, head } = rim(at, -x, x, low, high, 0.05, inset)
-    for (const c of [left, right]) face(b, type, c, [0, low, 0.15, low, 0.15, high, 0, high], tone)
-    face(b, type, head, level(head), tone)
-    ring(at, 0.05, (c) => face(b, 'plain', c, upon(c), cream))
-    const [u, y, v] = at(0, low - 0.045, 0.17),
-      wide = 2 * x + 0.14
-    b.box(u, y, v, along === 'u' ? wide : 0.25, 0.115, along === 'u' ? 0.25 : wide, limestone)
-    if (p.level > 3) continue
-    const pen = floors[p.level],
-      here = (a, h, d) => [a, h, d],
-      // Oak upstairs, painted on the street floor, in the entrance hall and in the classrooms
-      room = roomAt(p.level, at(0, 0, -0.6)[0], at(0, 0, -0.6)[2])?.name,
-      wood = p.level > 1 && room !== 'Entrance hall' && room !== 'Classrooms',
-      hex = wood ? 0x8a5a33 : paint[p.level]
-    const look = [wood ? 0.45 : 0.6, wood ? KIND.wood : KIND.plain, 1, 1],
-      rgb = color.set(hex).toArray()
-    pen.move(...at(0, 0, 0), along === 'u' ? (out > 0 ? Math.PI : 0) : -out * quarter)
-    const inner = (c) => pen.quad('plain', c, upon(c), rgb, look)
-    ring(here, 0.05, inner)
-    const jambs = rim(here, -x, x, low, high, 0.05, thick - inset)
-    for (const c of [jambs.left, jambs.right, jambs.head]) inner(c)
-    // Sill board and a flat trim around the opening
-    const kind = look[1],
-      d = thick - inset
-    pen.box('plain', 0, low - 0.022, (d + 0.13) / 2, 2 * x + 0.2, 0.034, d + 0.07, hex, kind, 0.4, 63)
-    for (const s of sides)
-      pen.box('plain', s * (x + 0.045), low, d + 0.011, 0.09, high - low + 0.09, 0.022, hex, kind, 0.5, 55)
-    pen.box('plain', 0, high, d + 0.013, 2 * x, 0.09, 0.024, hex, kind, 0.5, 60)
-    pen.box('plain', 0, low - 0.1, d + 0.01, 2 * x + 0.1, 0.08, 0.02, hex, kind, 0.5, 59)
-  }
-}
-
-// ---- Doorways --------------------------------------------------------------------------------------------
-function doorways(b, floors) {
-  for (const o of exits) {
-    const { along, n0, n1, at, w, y0, y1 } = o,
-      out = along === 'u' ? (n0 < 0 ? -1 : 1) : Math.sign(n0),
-      p = facing({ along, n: out > 0 ? n1 : n0, at, out })
-    const { left, right, sill, head } = rim(p, -w / 2, w / 2, y0, y1, -thick, 0)
-    for (const c of [left, right]) face(b, 'ashlar', c, [0, y0, thick, y0, thick, y1, 0, y1], limestone)
-    face(b, 'plain', head, level(head), limestone)
-    face(
-      b,
-      'plain',
-      sill.map((q, i) => (i % 3 === 1 ? q + 0.006 : q)),
-      level(sill),
-      0x8f8674,
-    )
-    if (w > 5) continue // The glass doors on the street have a frame of their own.
+const painted = [0, 0xd6d0c3, 0xddd7ca, 0xd2cab9]
+export const facade = {
+  skins: { brick: ['brick', masonry], stone: ['ashlar', limestone], base: ['ashlar', sand] },
+  tone: (type, axis, out) => axis === 'v' && out < 0 && type === 'brick' && sunless,
+  casement: 0xeee5cf,
+  sill: limestone,
+  bars: { outside: 0xe9e0ca, inside: (level) => (level > 1 ? 0xb9a98c : 0xd6d0c3) },
+  // Oak upstairs, painted on the street floor, in the entrance hall and in the classrooms
+  trim: ({ level }, room) =>
+    level > 1 && room !== 'Entrance hall' && room !== 'Classrooms'
+      ? [0x8a5a33, KIND.wood]
+      : [painted[level], KIND.plain],
+  leaf(b, { along, w, y0, y1 }, p) {
+    if (w > 5) return null // The glass doors on the street have a frame of their own.
     // A painted steel leaf stands open against the wall outside. The oak pair at the Quad opens inward.
     const steel = w < 2
     if (steel) {
@@ -177,15 +42,8 @@ function doorways(b, floors) {
       slab(w / 2 - 0.2, y0 + 1.03, 0.05, 0.26, 0.13, 0x9a9387, 'iron')
       slab(0, y0 + 0.16, w - 0.12, 0.24, 0.06, 0x8b8579, 'iron')
     }
-    // Trim on the room side
-    const pen = floors[o.level],
-      hex = steel ? 0x565c60 : 0x7d4c28,
-      kind = steel ? KIND.plain : KIND.wood
-    pen.move(...p(0, y0, -thick), along === 'u' ? (out > 0 ? Math.PI : 0) : -out * quarter)
-    for (const s of sides)
-      pen.box('plain', s * (w / 2 + 0.07), 0, 0.013, 0.14, y1 - y0 + 0.14, 0.026, hex, kind, 0.5)
-    pen.box('plain', 0, y1 - y0, 0.013, w, 0.14, 0.026, hex, kind, 0.5, 63)
-  }
+    return steel ? [0x565c60, KIND.plain] : [0x7d4c28, KIND.wood]
+  },
 }
 // Cream frames of the glass doors under the arcade, with the middle pair propped open
 function entrance(b, pen, wall) {
@@ -393,7 +251,7 @@ const things = {
 }
 
 // Everything outdoors goes into the landmark's own batch, everything indoors into the pens of its floor.
-export function shell(b, floors) {
+export function shell(b, floors, { walls, sashes, doorways }) {
   walls(b)
   sashes(b, floors)
   doorways(b, floors)
@@ -416,33 +274,4 @@ export function shell(b, floors) {
     -26.4,
   ]
   face(b, 'plain', top, level(top), 0x7d766a)
-}
-// One mesh of plain boxes casts every shadow of the building, inside and out. It is only drawn into the shadow
-// map, where it is far cheaper than the detailed rooms.
-export function caster(group) {
-  const loose = new Set(['seat', 'tread', 'kick', 'rail']),
-    boxes = parts.filter((p) => !loose.has(p.look)),
-    at = new Float32Array(boxes.length * 24),
-    index = new Uint32Array(boxes.length * 36)
-  const faces = [
-    1, 5, 7, 1, 7, 3, 0, 2, 6, 0, 6, 4, 2, 3, 7, 2, 7, 6, 0, 4, 5, 0, 5, 1, 4, 6, 7, 4, 7, 5, 0, 1, 3, 0, 3,
-    2,
-  ]
-  boxes.forEach(({ u0, u1, v0, v1, y0, y1 }, i) => {
-    for (let c = 0; c < 8; c++) at.set([c & 4 ? u1 : u0, c & 2 ? y1 : y0, c & 1 ? v1 : v0], (i * 8 + c) * 3)
-    index.set(
-      faces.map((f) => i * 8 + f),
-      i * 36,
-    )
-  })
-  const g = new T.BufferGeometry()
-  g.setAttribute('position', new T.BufferAttribute(at, 3))
-  g.setIndex(new T.BufferAttribute(index, 1))
-  g.computeBoundingSphere()
-  g.setDrawRange(0, 0)
-  const mesh = new T.Mesh(g, new T.MeshBasicMaterial())
-  mesh.castShadow = true
-  mesh.onBeforeShadow = () => g.setDrawRange(0, Infinity)
-  mesh.onAfterShadow = () => g.setDrawRange(0, 0)
-  group.add(mesh)
 }

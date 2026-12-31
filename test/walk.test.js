@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs'
 import { at, local, district } from '../public/district.js'
 import { landmarkPlan, landmarkObstacles, stopsFor } from '../public/walking-plan.js'
 import { floorOf, stroll } from '../public/stroll.js'
-import { doors, levels, wells } from '../public/gorgas.js'
+import * as house from '../public/aoii.js'
+import * as library from '../public/gorgas.js'
 
 // Run against the same footprints, doors and stairs as the browser, without
 // loading a WebGL scene or downloading map data during the test.
@@ -21,9 +22,9 @@ function visit(p, x, z, label) {
 }
 
 test('each map stop is on open ground and the building views face their entrances', () => {
-  assert.equal(stops.length, 8)
+  assert.equal(stops.length, 9)
   assert.equal(new Set(stops.map((s) => s[0])).size, stops.length)
-  assert.equal(marks.placements.length, 6)
+  assert.equal(marks.placements.length, 7)
   for (const [name, x, z, yaw, pitch] of stops) {
     assert.ok([x, z, yaw, pitch].every(Number.isFinite), name)
     assert.equal(plan.floor(x, z), 0, name)
@@ -90,10 +91,11 @@ test('the central Quad stays walkable from the tower to the library steps', () =
   assert.equal(p.y, library.rise)
 })
 
-test('the tour can wander through every floor of the library and out the other side', () => {
-  const site = marks.placements.find((m) => m.kind === 'library')
-  const stop = stops.find((s) => s[0] === site.name)
-  const p = { x: stop[1], z: stop[2], y: 0, vx: 0, vz: 0 },
+// Someone on the tour, starting at one of its stops
+function visitor(kind) {
+  const site = marks.placements.find((m) => m.kind === kind),
+    stop = stops.find((s) => s[0] === site.name),
+    p = { x: stop[1], z: stop[2], y: 0, vx: 0, vz: 0 },
     seen = new Set()
   function go(points, label) {
     for (const { u, v } of points) {
@@ -108,21 +110,54 @@ test('the tour can wander through every floor of the library and out the other s
       }
     }
   }
-  const [well] = wells,
-    lobby = { u: well.e - well.dir, v: well.door },
+  return { p, seen, go }
+}
+// The way up or down a stairwell from one floor to another, and out of its door
+function flight({ e, dir, door, path }, from, to) {
+  const [a, b] = [from, to].map((k) => path.findIndex((q) => q.level === k)),
+    landing = { u: e - dir, v: door }
+  return [landing, ...(a < b ? path.slice(a, b + 1) : path.slice(b, a + 1).toReversed()), landing]
+}
+
+test('the tour can wander through every floor of the library and out the other side', () => {
+  const { p, seen, go } = visitor('library'),
+    { doors, levels, wells } = library,
     [front, street] = doors
   go(front, 'front door')
-  assert.equal(floorOf(p), 'FLOOR 2')
-  const entry = well.path.findIndex((q) => q.level === 2)
-  go([lobby, ...well.path.slice(entry), lobby], 'stairs up')
-  assert.equal(floorOf(p), 'FLOOR 3')
-  go([...well.path.toReversed(), lobby], 'stairs down')
-  assert.equal(floorOf(p), 'BASEMENT')
-  go([...well.path.slice(0, well.path.findIndex((q) => q.level === 1) + 1), lobby], 'stairs to floor 1')
-  assert.equal(floorOf(p), 'FLOOR 1')
+  assert.equal(floorOf(p), 'Gorgas Library · Floor 2')
+  go(flight(wells[0], 2, 3), 'stairs up')
+  assert.equal(floorOf(p), 'Gorgas Library · Floor 3')
+  go(flight(wells[0], 3, 0), 'stairs down')
+  assert.equal(floorOf(p), 'Gorgas Library · Basement')
+  go(flight(wells[0], 0, 1), 'stairs to floor 1')
+  assert.equal(floorOf(p), 'Gorgas Library · Floor 1')
   go(street.toReversed(), 'street door')
   go([{ u: 0, v: -34 }], 'street')
   assert.equal(p.visiting, false)
   assert.equal(p.y, 0)
-  assert.deepEqual([...seen].filter(Boolean).sort(), levels.map((l) => l.name).sort())
+  assert.equal([...seen].filter(Boolean).length, levels.length)
+})
+
+test('the tour can climb the curved stair of the AOII house, see the basement and leave by the dining hall', () => {
+  const { p, seen, go } = visitor('aoii'),
+    { climbs, doors, levels, wells } = house,
+    [front, garden] = doors,
+    [stair, left] = climbs
+  go(front, 'front door')
+  assert.equal(floorOf(p), 'Alpha Omicron Pi · Main floor')
+  go([...stair, ...left], 'curved stair')
+  assert.equal(floorOf(p), 'Alpha Omicron Pi · Second floor')
+  const well = wells.find((w) => w.e < 0)
+  go([{ u: -5.05, v: 3.55 }, { u: -14, v: 3.55 }, ...flight(well, 2, 0)], 'stairs down')
+  assert.equal(floorOf(p), 'Alpha Omicron Pi · Basement')
+  go(
+    [...flight(well, 0, 1), { u: -14, v: -3.95 }, { u: -5.2, v: -3.95 }, { u: -5.2, v: -14.8 }],
+    'dining hall',
+  )
+  assert.equal(floorOf(p), 'Alpha Omicron Pi · Main floor')
+  go(garden.toReversed(), 'garden door')
+  go([{ u: garden[0].u, v: -25 }], 'garden')
+  assert.equal(p.visiting, false)
+  assert.equal(p.y, 0)
+  assert.equal([...seen].filter(Boolean).length, levels.length)
 })

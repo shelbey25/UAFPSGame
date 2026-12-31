@@ -72,7 +72,7 @@ function standards(scene, mat, data) {
   }
 }
 // No trees grow where `open` says so, and no grass where `bare` does.
-export function grounds(scene, mat, data, plan, paved, { open, bare }) {
+export function grounds(scene, mat, data, plan, paved, { open, bare, bushes }) {
   const flag = standards(scene, mat, data)
   plan.block(data.landmarks.filter((l) => l.kind === 'flagpole').map(({ pt: [x, z] }) => ({ x, z, r: 0.28 })))
   const grove = vegetation(scene, (x, z, pad) => paved(x, z, pad) || plan.building(x, z, 0.12) || bare(x, z))
@@ -144,6 +144,7 @@ export function grounds(scene, mat, data, plan, paved, { open, bare }) {
     }
   for (const batch of [...plots.values(), b]) batch.build(scene, mat)
   plan.block(trees.filter((t) => !t.felled))
+  for (const { x, z, r, h, y } of bushes) grove.bush(x, z, r, h, y)
   const breeze = grove.build()
   return (t, eye, bake) => {
     flag(t)

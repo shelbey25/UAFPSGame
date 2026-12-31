@@ -135,6 +135,12 @@ A Veo starts with 200 health. At a quarter health it catches fire and explodes w
 
 Broken glass and lights stay broken until the match ends.
 
+## Fight inside the Alpha Omicron Pi house
+
+The [Alpha Omicron Pi house](previews/aoii-house.jpg) stands on Colonial Drive, between the Quad and Bryant-Denny Stadium, and is open on every floor too. The front door leads into an [oval hall](previews/aoii-inside.jpg) with a curved staircase. Straight behind it is the dining hall, and there is a sitting room on either side. The second floor has the bedrooms and a balcony over the porch. The chapter room, the laundry and the boiler room are in the basement, which you reach by the two stairwells at the ends of the building.
+
+Its windows, glass doors and lights break by the same rules as those in Gorgas. The big chandelier in the oval hall goes out a quarter at a time.
+
 ## Ammo and refitting
 
 Everyone drops their loaded and reserve ammunition on death. Walk over a gold ammo case to collect its rounds. Each pickup goes to the corresponding reserve. Press **B** at any friendly terminal to refill your magazines and reserves. A successful terminal refill starts a personal 30-second cooldown across all checkpoints. Teammates use finite ammunition, collect compatible drops and visit checkpoints when low.
@@ -172,7 +178,7 @@ Open the game in a focused browser tab on **localhost** or **HTTPS**. Press a co
 | ----------------------------- | --------------------------------------------------------------------------- |
 | W A S D, mouse                | Move and look. Click the game to capture the pointer.                       |
 | Left click / V                | Fire / hold to aim. Holding right-click also works.                          |
-| Shift, C or Ctrl, Space       | Sprint, crouch, jump. A running jump breaks library windows.                |
+| Shift, C or Ctrl, Space       | Sprint, crouch, jump. A running jump breaks windows in Gorgas and AOII.      |
 | 1 / 2 / 3                     | AR-28 rifle / SR-7 sniper / P-12 pistol                                     |
 | R                             | Reload. Reloading with rounds left is faster and retains a chambered round. |
 | Q / F                         | Hold to line up a throw, release to throw it. Right-click cancels.          |
@@ -204,7 +210,7 @@ Open **Settings** with the gear on the title screen or from the match menu. Chan
 
 Combat uses the same full-scale landscape as [Walk the Quad](QUAD.md). Both read the mapped roads, paths, building outlines and trees in `public/quad.json`. The game places five terminals, six four-seat [Joyrides](previews/quad-joyride.jpg) and 14 [Veo bikes](previews/veo.jpg) in that landscape. The two teams start within boarding distance of a parked cart, with two bikes nearby. Pedestrians only appear in the walking tour.
 
-Press **M** to see the tactical map. The gold stair marks identify 136 buildings with fictional two-storey play spaces. Walk through the signed entrance and take the stairs to reach the upper gallery. The minimap zooms and follows your floor. Floor slabs block shots and separate pickups and equipment. Squad members can follow orders up and down the stairs. Of the landmark buildings, only [Gorgas Library](#fight-inside-gorgas-library) is open throughout. The others keep the tour’s limited access.
+Press **M** to see the tactical map. The gold stair marks identify 135 buildings with fictional two-storey play spaces. Walk through the signed entrance and take the stairs to reach the upper gallery. The minimap zooms and follows your floor. Floor slabs block shots and separate pickups and equipment. Squad members can follow orders up and down the stairs. Of the landmark buildings, only [Gorgas Library](#fight-inside-gorgas-library) and the [Alpha Omicron Pi house](#fight-inside-the-alpha-omicron-pi-house) are open throughout. The others keep the tour’s limited access.
 
 The current map supersedes the compressed layout from the original KMZ and text offsets. The [geometry notes](map-tools/SOURCE.md) describe the projection and its limits. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
 
@@ -217,7 +223,8 @@ The current map supersedes the compressed layout from the original KMZ and text 
 - `public/arena.js` and `public/world.js` provide shared collision geometry and movement. `public/landscape.js` builds the environment in both modes. The walking tour alone imports `crowd.js`. The simulation uses the precomputed static scenery in `props.json`.
 - `public/lofts.js` fits rooms to mapped shells and supplies the same oriented boxes to navigation, collision, the tactical map and `loft-art.js`. `public/cart.js` and `public/veo.js` model the Joyrides and Veos from the parts in `public/bodywork.js`, and `public/fleet.js` animates both. Their speed, health and size are in `public/rules.js`.
 - `public/chase.js` hangs the camera behind a Veo rider and finds the point under the crosshair. The client sends that point to the server, which turns the rider toward it.
-- `public/gorgas.js` is the plan of Gorgas Library, with its walls, stairs, windows, lamps and furniture. The simulation, the maps and the renderer all read it. `gorgas-rooms.js` and `gorgas-shell.js` build the inside and the outside, `gorgas-finishes.js` holds the materials and `gorgas-glass.js` the panes and their pieces. `gorgas-light.js` works out how much light reaches each spot, and does so again when a lamp is shot out. `gorgas-art.js` ties these together. `stroll.js` gives the walking tour the same collision in there.
+- `public/gorgas.js` and `public/aoii.js` are the plans of the two buildings that are open on every floor, with their walls, stairs, windows, lamps and furniture. The simulation, the maps and the renderer all read them. `blueprint.js` has the building blocks they are written with, and `plans.js` lists them. `stroll.js` gives the walking tour the same collision in there.
+- `public/interior.js` draws those buildings. `interior-rooms.js`, `interior-shell.js`, `interior-furniture.js` and `interior-lamps.js` build what they have in common, `interior-finishes.js` holds the materials and `interior-glass.js` the panes and their pieces. `interior-light.js` works out how much light reaches each spot, and does so again when a lamp is shot out. What only one of them has is in `gorgas-rooms.js` and `gorgas-shell.js`, or in `aoii-rooms.js`, `aoii-hall.js`, `aoii-shell.js` and `house-furniture.js`.
 - `public/materials.js` layers large-scale weathering over tiled PBR textures. A low directional light lines up with the HDR sky. A cached 4096 × 2048 shadow map handles fixed objects and a separate 2048 × 2048 map follows nearby moving objects.
 - `public/camera.js` traces 12, 26 or 40 samples per fog pixel through the sun shadows at half width and height. The final pass combines the scene, depth-aware camera blur, contact shadows, bloom, the weapon layer, a warm color grade and ACES tone mapping.
 - `public/characters.js` loads the four characters from `public/assets/characters` and moves them with a nine-joint skeleton. Each file holds separate arms for rifles, pistols, the steering wheel and a Veo's handlebar, and a lighter version of the whole person for distance and shadows. One shader colors every skin tone. `public/stage.js` draws the menu turntable and portraits.

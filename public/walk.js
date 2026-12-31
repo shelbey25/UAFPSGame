@@ -331,7 +331,7 @@ window.onkeydown = (e) => {
     if (k === 'KeyM' && !e.repeat) {
       e.preventDefault()
       start()
-    } else if (/^Digit[1-8]$/.test(k)) go(+k[5] - 1)
+    } else if (/^Digit[1-9]$/.test(k)) go(+k[5] - 1)
     return
   }
   if (!active) return
@@ -342,7 +342,7 @@ window.onkeydown = (e) => {
   if (k === 'KeyH') $('overlay').hidden = !$('overlay').hidden
   if (k === 'KeyP') photo = true
   if (k === 'KeyF') fullscreen()
-  if (/^Digit[1-8]$/.test(k)) {
+  if (/^Digit[1-9]$/.test(k)) {
     go(+k[5] - 1)
     hint(stops[+k[5] - 1][0])
   }
@@ -396,9 +396,8 @@ function frame(now) {
       (b) => b.name && x > b.l - 8 && x < b.r + 8 && z > b.t - 8 && z < b.b + 8,
     )[0]
     const viewpoint = stops.find(([, a, b]) => Math.hypot(x - a, z - b) < 6)
-    const floor = floorOf(tour.p)
     $('place').textContent =
-      (floor && 'Gorgas Library · ' + floor[0] + floor.slice(1).toLowerCase()) ||
+      floorOf(tour.p) ||
       marker?.name ||
       viewpoint?.[0] ||
       near?.name ||
@@ -437,7 +436,10 @@ async function prepare() {
     $('destinations').append(b)
   })
   go(
-    Math.min(7, Math.max(0, (Math.trunc(Number(new URLSearchParams(location.search).get('stop'))) || 1) - 1)),
+    Math.min(
+      stops.length,
+      Math.max(1, Math.trunc(Number(new URLSearchParams(location.search).get('stop'))) || 1),
+    ) - 1,
   )
   tour.draw({}, prefs, 0.016)
   requestAnimationFrame(() => {

@@ -1,9 +1,8 @@
-// The library's windows, glass doors and glazed partitions. A pane that breaks takes its glazing bars along, leaves
-// a jagged edge in the frame and throws its pieces to the floor.
+// Windows, glass doors and glazed partitions that can be shot out. A pane that breaks takes its glazing bars along,
+// leaves a jagged edge in the frame and throws its pieces to the floor.
 import * as T from './three.module.js'
-import { lamps, levels, panes, storey } from './gorgas.js'
-import { KIND, airChunk, insideChunk, shared } from './gorgas-finishes.js'
-import { facing, flat, rim } from './gorgas-shell.js'
+import { KIND, airChunk, insideChunk } from './interior-finishes.js'
+import { facing, flat, rim } from './interior-shell.js'
 import { sun, veil } from './materials.js'
 import { rng } from './random.js'
 
@@ -16,29 +15,38 @@ export const lookup = `
 export const gone = 'if(stateOf().g<.5)transformed=vec3(0.,-9999.,0.);'
 
 // ---- Glazing bars: one half faces out and takes the daylight, the other belongs to the room ---------------
-export function bars(outer, floors) {
+// `tones` has the colour outside and a function for the colour inside, by floor. `edge` darkens the narrow sides of the
+// outer half, which would shimmer brightly in a room if they were white.
+export function bars({ levels, panes }, tones, outer, floors) {
   for (const p of panes) {
     if (p.kind !== 'sash') continue
-    const { w, y0, y1, along, out, level } = p,
+    const { w, y0, y1, out, level, style } = p,
       h = y1 - y0,
       nx = Math.max(2, Math.round(w / 0.41)),
-      ny = Math.round(h / 0.44),
+      ny = Math.max(1, Math.round(h / 0.44)),
       at = facing(p),
       back = facing({ ...p, out: -out })
-    const both = [[outer, at, 0xe9e0ca, KIND.plain]]
-    if (level < 4) both.push([floors[level], back, level > 1 ? 0xb9a98c : 0xd6d0c3, KIND.plain])
-    for (const [pen, q, hex, kind] of both) {
+    const both = [[outer, at, tones.outside, KIND.plain, tones.edge ?? 1]]
+    if (level < levels.length) both.push([floors[level], back, tones.inside(level), KIND.plain, 1])
+    for (const [pen, q, hex, kind, edge] of both) {
       const rgb = new T.Color(hex).toArray(),
         look = [0.55, kind, 1, 1],
-        draw = (c) => pen.quad('bars', c, [0, 0, 1, 0, 1, 1, 0, 1], rgb, look)
+        draw = (c) => pen.quad('bars', c, [0, 0, 1, 0, 1, 1, 0, 1], rgb, look),
+        dark = rgb.map((v) => v * edge),
+        side = (c) => pen.quad('bars', c, [0, 0, 1, 0, 1, 1, 0, 1], dark, look)
       pen.move(0, 0, 0)
       pen.piece = p.id
+      if (style === 'door') {
+        leaves(q, w, y0, y1, draw, side)
+        pen.piece = null
+        continue
+      }
       for (let i = 1; i < nx; i++) {
         const x = w * (i / nx - 0.5),
           { left, right } = rim(q, x + 0.018, x - 0.018, y0, y1, 0, 0.034)
         draw(flat(q, x - 0.018, x + 0.018, y0, y1, 0.034))
-        draw(left)
-        draw(right)
+        side(left)
+        side(right)
       }
       for (let j = 1; j < ny; j++) {
         // The sashes meet halfway up.
@@ -47,18 +55,43 @@ export function bars(outer, floors) {
           y = y0 + (h * j) / ny,
           { sill, head } = rim(q, -w / 2, w / 2, y + t, y - t, 0, mid ? 0.045 : 0.034)
         draw(flat(q, -w / 2, w / 2, y - t, y + t, mid ? 0.045 : 0.034))
-        draw(sill)
-        draw(head)
+        side(sill)
+        side(head)
       }
       pen.piece = null
     }
   }
 }
 
+// A pair of glass doors, two panes across and five up in each, with a panel along the bottom and a handle
+function leaves(q, w, y0, y1, draw, edge) {
+  const slab = (x0, x1, a, b, d) => {
+    draw(flat(q, x0, x1, a, b, d))
+    const { left, right, sill, head } = rim(q, x1, x0, b, a, 0, d)
+    for (const c of [left, right, sill, head]) edge(c)
+  }
+  const foot = y0 + 0.24,
+    top = y1 - 0.09
+  slab(-w / 2, w / 2, y0, foot, 0.042)
+  slab(-w / 2, w / 2, top, y1, 0.042)
+  slab(-0.07, 0.07, foot, top, 0.042)
+  slab(-0.004, 0.004, y0, y1, 0.046)
+  for (const s of [-1, 1]) {
+    slab(...[s * (w / 2 - 0.08), (s * w) / 2].sort((a, b) => a - b), foot, top, 0.042)
+    slab(...[s * 0.035, s * 0.055].sort((a, b) => a - b), y0 + 0.92, y0 + 1.14, 0.06)
+    const mid = (s * (w / 2 - 0.01)) / 2
+    slab(mid - 0.014, mid + 0.014, foot, top, 0.034)
+  }
+  for (let j = 1; j < 5; j++) {
+    const y = foot + ((top - foot) * j) / 5
+    slab(-w / 2 + 0.08, w / 2 - 0.08, y - 0.014, y + 0.014, 0.034)
+  }
+}
+
 // ---- Glass -----------------------------------------------------------------------------------------------
 // Each corner carries metres from the lower left, the height as a share, and what it belongs to: 0 window,
-// 1 door, 2 partition, plus 4 for the splinters left in the frame.
-function sheet() {
+// 1 door, 2 partition, 3 a window between two rooms, plus 4 for the splinters left in the frame.
+function sheet({ panes }) {
   const random = rng(404),
     at = [],
     normal = [],
@@ -69,7 +102,7 @@ function sheet() {
     const { w, y0, y1, id, kind } = p,
       q = facing(p),
       face = q(0, 0, 1).map((v, i) => v - q(0, 0, 0)[i]),
-      sort = { sash: 0, door: 1, screen: 2 }[kind],
+      sort = { sash: 0, door: 1, screen: 2, oval: 3 }[kind],
       h = y1 - y0
     const point = (x, y, extra = 0) => {
       at.push(...q(x - w / 2, y0 + y, 0))
@@ -77,6 +110,19 @@ function sheet() {
       spot.push(x, y, y / h, sort + extra)
       piece.push(id)
       return at.length / 3 - 1
+    }
+    if (kind === 'oval') {
+      const many = 28,
+        rim = (i, r = 1, extra = 0) => {
+          const t = (i / many) * Math.PI * 2
+          return point(w * (0.5 + 0.5 * r * Math.cos(t)), h * (0.5 + 0.5 * r * Math.sin(t)), extra)
+        }
+      const mid = point(w / 2, h / 2)
+      for (let i = 0; i < many; i++) index.push(mid, rim(i), rim(i + 1))
+      for (let i = 0; i < many; i++)
+        if (random() < 0.8)
+          index.push(rim(i, 1, 4), rim(i + 1, 1, 4), rim(i + random(), 0.6 + 0.3 * random(), 4))
+      continue
     }
     const [a, b, c, d] = [point(0, 0), point(w, 0), point(w, h), point(0, h)]
     index.push(a, b, c, a, c, d)
@@ -117,7 +163,7 @@ function sheet() {
 }
 // Reflections add to what is behind the pane, and the frame's alpha stays as it is for the camera.
 const blend = { ...veil, blendSrc: T.OneFactor }
-function clear(state) {
+function clear(state, shared) {
   const m = new T.MeshStandardMaterial({
     color: 0,
     roughness: 0.06,
@@ -161,7 +207,7 @@ function clear(state) {
         }else{
           vec3 near=airLight(room+vec3(0.,-.2,0.));
           outgoingLight=near*(.006+.12*graze+.012*smoothstep(.4,.8,smear));
-          if(kind>1.5){
+          if(kind>1.5&&kind<2.5){
             // A frosted band keeps people from walking into the partitions.
             float band=smoothstep(.02,.0,abs(vSpot.y-1.02)-.07);
             cover=max(cover,.55*band);
@@ -174,7 +220,7 @@ function clear(state) {
         gl_FragColor=vec4(outgoingLight,cover);`,
       )
   }
-  m.customProgramCacheKey = () => 'gorgas-glass'
+  m.customProgramCacheKey = () => 'indoor-glass'
   return m
 }
 
@@ -182,7 +228,7 @@ function clear(state) {
 const POOL = 1100,
   LIFE = 11,
   drag = 1.5
-function shower() {
+function shower({ landing, levels, storey }, shared) {
   const g = new T.InstancedBufferGeometry()
   g.setAttribute(
     'position',
@@ -247,8 +293,7 @@ function shower() {
     until = -1
   const land = (u, v, y, level) => {
     const k = storey(u, v, y - 0.2)
-    if (k >= 0) return levels[Math.min(k, Math.max(0, level))].y
-    return Math.abs(u) < 14 && v > 21 && v < 26.8 && y > 3.65 ? 3.67 : 0.012
+    return k >= 0 ? levels[Math.min(k, Math.max(0, level))].y : landing(u, v, y)
   }
   // Throw `many` pieces from around a spot. `cast` returns where each starts, how fast it flies and its size.
   function burst(many, now, level, white, cast) {
@@ -282,8 +327,9 @@ function shower() {
   }
 }
 
-export function glazing(group, state, outer) {
-  const glass = new T.Mesh(sheet(), clear(state))
+export function glazing(plan, group, state, outer, shared) {
+  const { lamps, panes } = plan
+  const glass = new T.Mesh(sheet(plan), clear(state, shared))
   glass.renderOrder = 2
   const wood = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })
   wood.onBeforeCompile = (s) => {
@@ -296,7 +342,7 @@ export function glazing(group, state, outer) {
     m.receiveShadow = true
     return m
   })
-  const pieces = shower()
+  const pieces = shower(plan, shared)
   group.add(glass, ...frames, pieces.mesh)
   const rand = (a) => (Math.random() - 0.5) * a
   return {

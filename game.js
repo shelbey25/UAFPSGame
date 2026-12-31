@@ -211,7 +211,7 @@ export class Game {
     this.walls = []
     this.items = []
     this.fx = []
-    this.broken = new Uint8Array(fragile.length) // Library windows and lights shot out in this match
+    this.broken = new Uint8Array(fragile.length) // Windows and lights shot out in this match
     this.mask = ''
     this.score = [0, 0]
     this.elapsed = -3
@@ -383,7 +383,7 @@ export class Game {
           // The tactical map shows the upper plan of the commander's current building.
           const room = !p.dead && indoors(p.x, p.z)
           const upstairs = room?.plan?.stairs && p.y >= room.plan.stairs.top && indoors(aim.x, aim.z) === room
-          // In the library it shows whichever floor they are on.
+          // In a building that is open on every floor it shows whichever one they are on.
           if (!p.dead && storeyAt(p) >= 0) aim.y = p.y
           else if (this.zones.length === 1) aim.y = this.zones[0].y
           const goal =

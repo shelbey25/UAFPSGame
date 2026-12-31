@@ -61,6 +61,7 @@ const plane = new T.PlaneGeometry(1, 1)
 export function vegetation(scene, quad) {
   const rand = rng(83)
   const crowns = [],
+    clipped = [],
     blades = [],
     litter = [],
     update = []
@@ -170,6 +171,37 @@ export function vegetation(scene, quad) {
       sprout(p, 1.04, 0x758c38, rand() * 6.28, 2)
     }
   }
+  // Clipped bushes: a mound on the ground, a ball higher up, or a cone if it is much taller than wide. Their twigs lie
+  // flat against the surface. They have luck of their own, so nothing else on campus changes with them.
+  const pruner = rng(417)
+  function bush(x, z, r, h, y = 0) {
+    const cone = h > 3 * r,
+      size = cone ? 0.36 : 0.13 + 0.32 * r,
+      n = Math.round((cone ? 26 : 34) * ((r * h) / size ** 2) * 0.42)
+    for (let i = 0; i < n; i++) {
+      const a = i * 2.39996 + pruner() * 0.4,
+        f = (i + 0.5) / n
+      // How far up its height this twig is, how far out, and how far the surface leans back there
+      const s = y ? 2 * f - 1 : 1.45 * f - 0.45,
+        up = cone ? 1 - Math.sqrt(1 - f) : y ? (1 + s) / 2 : 0.38 + 0.62 * s,
+        wide = cone ? 1 - up : Math.sqrt(1 - s * s),
+        lean = cone ? 0.24 : Math.asin(s)
+      const light = (0.62 + 0.4 * up) * (0.7 + 0.6 * pruner()),
+        scale = size * (0.8 + 0.4 * pruner()),
+        out = r * wide * 0.96
+      clipped.push([
+        x + Math.cos(a) * out,
+        y + Math.max(0.05, h * up * 0.97),
+        z + Math.sin(a) * out,
+        scale,
+        scale,
+        new T.Color(cone ? 0x66823a : 0x7f9c45).multiplyScalar(light),
+        Math.PI / 2 - a + (pruner() - 0.5) * 0.7,
+        -lean + (pruner() - 0.5) * 0.7,
+        pruner() * 6.28,
+      ])
+    }
+  }
   function instances(data, geo, material, cast) {
     if (!data.length) return
     const mesh = new T.InstancedMesh(geo, material, data.length)
@@ -215,7 +247,7 @@ export function vegetation(scene, quad) {
         )
     }
     // The camera only needs nearby grass. Thin out branch cards for distant trees.
-    function partition(data, geo, material, cast, range) {
+    function partition(data, geo, material, cast, range, luck = rand) {
       const groups = new Map()
       for (const d of data) {
         const key = Math.floor(d[0] / 38) + 32 * Math.floor(d[2] / 38)
@@ -225,7 +257,7 @@ export function vegetation(scene, quad) {
       for (const batch of groups.values()) {
         if (cast)
           for (let j = 1; j < batch.length; j++) {
-            const i = Math.floor(rand() * (j + 1))
+            const i = Math.floor(luck() * (j + 1))
             ;[batch[j], batch[i]] = [batch[i], batch[j]]
           }
         const o = instances(batch, geo, material, cast)
@@ -236,6 +268,7 @@ export function vegetation(scene, quad) {
     const attr = spray.attributes.position
     for (let i = 0; i < attr.count; i++) attr.setZ(i, 0.23 - 0.62 * (attr.getX(i) ** 2 + attr.getY(i) ** 2))
     partition(crowns, spray, leaves, true, 230)
+    partition(clipped, spray, leaves, true, 120, pruner)
     const petal = new T.CircleGeometry(0.48, 6)
     partition(litter, petal, new T.MeshBasicMaterial({ side: T.DoubleSide }), false, 48)
     for (let i = 0; i < 51000; i++) {
@@ -282,5 +315,5 @@ export function vegetation(scene, quad) {
       }
     }
   }
-  return { tree, hedge, build }
+  return { tree, hedge, bush, build }
 }
