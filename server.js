@@ -4,6 +4,7 @@ import { networkInterfaces } from 'node:os'
 import { randomInt } from 'node:crypto'
 import { WebSocketServer } from 'ws'
 import { Game } from './game.js'
+import { Campaign } from './campaign.js'
 
 const port = Number(process.env.PORT || 3000)
 const ip = Object.values(networkInterfaces())
@@ -59,8 +60,13 @@ function broadcast(r, m) {
   for (const w of r.players) send(w, m)
 }
 function newGame(r) {
-  r.game = new Game()
-  r.players.forEach((s, t) => r.game.load(t, s?.kit))
+  if (r.campaign) {
+    const side = r.players.findIndex(Boolean)
+    r.game = new Campaign(side, r.players[side].kit)
+  } else {
+    r.game = new Game()
+    r.players.forEach((s, t) => r.game.load(t, s?.kit))
+  }
   r.paused = false
   r.ended = false
   r.votes = new Set()
@@ -104,7 +110,7 @@ wss.on('connection', (ws, req) => {
     if (!m || typeof m !== 'object') return
     if (m.type === 'leave') return leave(ws)
     if (!ws.room) {
-      if (!['create', 'join', 'solo'].includes(m.type)) return
+      if (!['create', 'join', 'solo', 'campaign'].includes(m.type)) return
       ws.kit = m.kit
       if (m.type === 'join') {
         const r = rooms.get(m.code)
@@ -129,7 +135,8 @@ wss.on('connection', (ws, req) => {
         // Hosts play for the side of their character. Whoever joins gets the other one.
         const t = Number(m.kit?.side === 1)
         ws.team = t
-        const r = { code, solo: m.type === 'solo', players: t ? [null, ws] : [ws, null] }
+        const campaign = m.type === 'campaign'
+        const r = { code, campaign, solo: campaign || m.type === 'solo', players: t ? [null, ws] : [ws, null] }
         rooms.set(code, r)
         ws.room = r
         if (r.solo) newGame(r)

@@ -1,4 +1,4 @@
-import { callsigns } from './rules.js'
+import { callsigns, REACH, veo } from './rules.js'
 import {
   X,
   Z,
@@ -9,7 +9,8 @@ import {
   buildings,
   indoors,
   zones,
-  carPads,
+  pads,
+  rideOf,
   spawns,
   distance,
   RADIUS,
@@ -141,6 +142,16 @@ function backdrop() {
   return c
 }
 const bg = backdrop()
+// Use the same projection for the canvas and for orders placed with a click.
+export function mapBounds(s) {
+  if (!s?.mission) return { minX, minZ, X, Z }
+  return { minX: library.x - 48, minZ: library.z - 43, X: 48, Z: 41.2 }
+}
+export function mapFloor(s, team) {
+  const me = s?.units[team]
+  const floor = me && !me.dead ? storey(...local(library, me.x, me.z), me.y) : -1
+  return floor < 0 && s?.mission ? s.zones[0].floor : floor
+}
 export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deployment = false) {
   const g = canvas.getContext('2d'),
     me = s?.units[team],
@@ -153,15 +164,17 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
   const room = me && !me.dead && indoors(me.x, me.z)
   const stairs = room?.plan?.stairs
   const upstairs = stairs && me.y >= stairs.top - 0.001
-  const level = me && !me.dead ? storey(...local(library, me.x, me.z), me.y) : -1
-  const scale = mini ? (stairs ? 7 : level < 0 ? 2.15 : 5.6) : w / (2 * X)
-  g.scale(scale, mini ? scale : h / (2 * Z))
+  const level = mapFloor(s, team)
+  const onFloor = (p) => !s?.mission || Math.abs((p.y ?? 0) - levels[level].y) < 2
+  const view = mapBounds(s)
+  const scale = mini ? (stairs ? 7 : level < 0 ? 2.15 : 5.6) : w / (2 * view.X)
+  g.scale(scale, mini ? scale : h / (2 * view.Z))
   if (mini && me) g.translate(-me.x, -me.z)
-  else g.translate(-minX - X, -minZ - Z)
+  else g.translate(-view.minX - view.X, -view.minZ - view.Z)
   g.drawImage(bg, minX, minZ, 2 * X, 2 * Z)
   if (stairs && mini) floorPlan(g, room, upstairs)
-  if (level >= 0 && mini) libraryPlan(g, level)
-  const unit = mini ? 1 : 3.28
+  if (level >= 0 && (mini || s.mission)) libraryPlan(g, level)
+  const unit = s?.mission ? (mini ? 0.7 : 0.45) : mini ? 1 : 3.28
   function circle(p, r, color, fill = true) {
     g.beginPath()
     g.arc(p.x, p.z, r, 0, Math.PI * 2)
@@ -184,7 +197,7 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
     g.fillStyle = col
     g.fillText(v, x, z)
   }
-  if (!mini) {
+  if (!mini && !s?.mission) {
     for (const b of buildings)
       if (b.plan?.stairs || b.id === library.id) {
         rotated(g, b.entry, () => {
@@ -204,26 +217,35 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
     text(maxX - 29, minZ + 32, '↑ N', '#fff', 5)
   }
   spawns.forEach((p, t) => text(p.x, p.z + (mini ? -6 : 27), 'HQ', ink(t), 4))
-  // Free Joyrides are gold and your own team's are white. Rivals' carts stay off the map.
-  for (const p of s?.cars || carPads.map(([x, z, yaw]) => ({ x, z, yaw, seats: [] }))) {
+  // Free Joyrides are gold, free Veos teal and your own team's rides white. Rivals' stay off the map.
+  for (const p of s?.cars || pads.map(([x, z, yaw], id) => ({ id, x, z, yaw, seats: [] }))) {
     const rider = s?.units[p.seats.find((id) => id >= 0)]
     if (p.wreck || (rider && rider.team !== team)) continue
     g.save()
     g.translate(p.x, p.z)
     g.rotate(p.yaw)
     g.scale(unit, unit)
-    g.fillStyle = rider ? '#f4f7fb' : '#f6c674'
-    g.beginPath()
-    g.roundRect(-1.3, -2.5, 2.6, 5, 0.9)
-    g.fill()
-    g.fillStyle = '#0d1720'
-    g.fillRect(-0.95, -1.35, 1.9, 0.55)
+    if (rideOf(p.id) === veo) {
+      g.fillStyle = rider ? '#f4f7fb' : '#4fe0d0'
+      g.beginPath()
+      g.roundRect(-0.55, -2, 1.1, 4, 0.55)
+      g.roundRect(-1.35, -1.25, 2.7, 0.7, 0.35)
+      g.fill()
+    } else {
+      g.fillStyle = rider ? '#f4f7fb' : '#f6c674'
+      g.beginPath()
+      g.roundRect(-1.3, -2.5, 2.6, 5, 0.9)
+      g.fill()
+      g.fillStyle = '#0d1720'
+      g.fillRect(-0.95, -1.35, 1.9, 0.55)
+    }
     g.restore()
   }
   for (const p of s?.zones || zones) {
     const c = ink(p.owner)
-    circle(p, RADIUS, c + '24')
-    circle(p, RADIUS, p.contested ? '#ffbc5e' : c, false)
+    const radius = s?.mission ? REACH : RADIUS
+    circle(p, radius, c + '24')
+    circle(p, radius, p.contested ? '#ffbc5e' : c, false)
     g.save()
     g.translate(p.x, p.z)
     g.rotate(Math.PI / 4)
@@ -236,9 +258,9 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
     g.textBaseline = 'middle'
     g.fillStyle = '#0c121b'
     g.fillText(p.id, p.x, p.z)
-    if (!mini) {
-      const labelZ = p.z + (p.id === 'A' || p.id === 'E' ? -29 : 30)
-      text(p.x, labelZ, p.name.toUpperCase(), c, 4.3)
+    if (!mini || !onFloor(p)) {
+      const labelZ = p.z + (s?.mission ? 6 : p.id === 'A' || p.id === 'E' ? -29 : 30)
+      text(p.x, labelZ, (s?.mission ? 'F' + p.floor + ' · ' : '') + p.name.toUpperCase(), c, 4.3)
     }
   }
   if (deployment) {
@@ -246,6 +268,8 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
     return
   }
   if (s) {
+    for (const book of s.mission?.books || [])
+      if (book.floor === level) text(book.x, book.z, '★', '#ffda69', 6.4)
     for (const [i, o] of s.orders.entries()) {
       const col = ['#61f2b5', '#b5a0ff', '#75caff', '#ffbd73'][i]
       const group = s.units.filter((u) => u.team === team && u.slot === i && !u.dead)
@@ -264,11 +288,16 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
         text(p.x + (i ? 6 : -6) * unit, p.z - 5 * unit, String(i + 1) + '·' + (j + 1), col, 4)
       }
     }
-    for (const box of s.drops) if (!mini || Math.abs(box.y - me.y) < 2) text(box.x, box.z, '+', '#ffdf7a', 5)
+    for (const box of s.drops)
+      if (onFloor(box) && (!mini || Math.abs(box.y - me.y) < 2)) text(box.x, box.z, '+', '#ffdf7a', 5)
     for (const u of s.units) {
       if (u.dead || u.id === team) continue
+      if (!onFloor(u)) {
+        text(u.x, u.z, u.y > levels[level].y ? '↑' : '↓', u.team === team ? '#8affdb' : '#ff4455', 5)
+        continue
+      }
       if (u.team !== team) {
-        if (u.reveal) {
+        if (u.reveal || u.role) {
           circle(u, 2.5 * unit, '#100a0c')
           circle(u, 1.8 * unit, '#ff3344')
         }
@@ -285,7 +314,7 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
       }
     }
     for (const p of s.items)
-      if (p.owner === team && (p.kind >= 10 || p.kind === 3)) text(p.x, p.z, '×', '#e4f269', 4)
+      if (onFloor(p) && p.owner === team && (p.kind >= 10 || p.kind === 3)) text(p.x, p.z, '×', '#e4f269', 4)
     g.save()
     g.translate(me.x, me.z)
     g.rotate(yaw)
@@ -307,11 +336,11 @@ export function mapDraw(canvas, s, team, yaw, mini = false, selected = 4, deploy
       g.setTransform(1, 0, 0, 1, 0, 0)
       g.fillStyle = '#09171eed'
       g.fillRect(0, 0, level === 0 ? 170 : 148, 44)
-      text(level === 0 ? 85 : 74, 23, floor, '#ffda82', 27)
+      text(level === 0 ? 85 : 74, 23, floor, '#ffda82', 27 / unit)
     }
   }
 }
-export function orderText(o) {
+export function orderText(o, points = zones) {
   const label = {
     follow: 'Following',
     auto: 'Automatic',
@@ -321,6 +350,8 @@ export function orderText(o) {
     hunt: 'Hunting',
   }[o.mode]
   if (!o.points.length) return label
-  const z = zones.find((a) => distance(a, o.points[0]) < 3.2)
+  const z = points.find(
+    (a) => distance(a, o.points[0]) < REACH && Math.abs((a.y ?? 0) - (o.points[0].y ?? 0)) < 1.2,
+  )
   return label + ' ' + (z ? z.id : 'position') + (o.points.length > 1 ? ' +' + (o.points.length - 1) : '')
 }

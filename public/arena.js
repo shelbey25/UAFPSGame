@@ -36,6 +36,24 @@ export const carPads = [
   [104, 57.55, -1.36],
   [299, 99.8, -1.36],
 ]
+// Veos wait beside paths and corners with a clear way out: two at each team's start, more by the terminals and on the
+// way between them.
+export const bikePads = [
+  [-188.7, -9.3, 2.36],
+  [-189.8, -8.6, 2.41],
+  [174.8, 66.2, -1.73],
+  [174.8, 64.9, -1.68],
+  [-157.2, -20.2, 1.41],
+  [-377, 52.3, 0.63],
+  [-376.2, 53.1, 0.68],
+  [-11.1, -26.8, -2.98],
+  [-12.2, -27.2, -2.93],
+  [25.1, -130.3, -2.98],
+  [23.9, -130.8, -2.93],
+  [144.2, 46.2, -1.73],
+  [-275.5, -37, 1.88],
+  [280.9, 82.4, -1.41],
+]
 export const indoors = (x, z) => districtPlan.building(x, z, 0)
 export function overlaps(b, x, z, r) {
   if (x <= b.l - r || x >= b.r + r || z <= b.t - r || z >= b.b + r) return false

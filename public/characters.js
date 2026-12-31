@@ -4,15 +4,31 @@ import { MeshoptDecoder as codec } from './meshopt_decoder.js'
 import { cast, tones, joyride } from './rules.js'
 import { texture, assetTasks } from './materials.js'
 import { firearm, silhouette } from './models.js'
-import { rng } from './random.js'
+import { rng, onVeo } from './world.js'
 
 const JOINTS = ['hips', 'chest', 'head', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR']
 const PARENT = { chest: 'hips', head: 'chest', thighL: 'hips', shinL: 'thighL', footL: 'shinL' }
 Object.assign(PARENT, { thighR: 'hips', shinR: 'thighR', footR: 'shinR' })
+// Only a Veo's rider moves their arms. Everyone else has them modeled around what they hold.
+for (const side of 'LR') {
+  JOINTS.push('arm' + side, 'fore' + side, 'hand' + side)
+  Object.assign(PARENT, {
+    ['arm' + side]: 'chest',
+    ['fore' + side]: 'arm' + side,
+    ['hand' + side]: 'fore' + side,
+  })
+}
 export const holds = ['rifle', 'rifle', 'pistol'] // How each weapon is held.
 const HELM = [-0.36, 1.115, -0.885] // Hub of the Joyride's steering wheel.
 const HIP = 0.87 // Height of a seated rider's hips above the cart's origin.
 const FLOOR = 0.392
+// Where each weapon rides while both hands are on a Veo's bars: the joint it hangs from, then its place, the way the
+// barrel points and its top edge, for someone standing upright.
+const SLUNG = [
+  ['chest', [0.125, 1.07, 0.142], [-0.66, 0.75, 0], [0.75, 0.66, 0]],
+  ['chest', [0.14, 1.04, 0.142], [-0.66, 0.75, 0], [0.75, 0.66, 0]],
+  ['hips', [0.198, 0.98, -0.035], [0.04, -0.97, -0.24], [0, 0.24, -0.97]],
+]
 
 const { clamp, lerp } = T.MathUtils
 const smooth = (a, b, x) => {
@@ -177,7 +193,27 @@ function unpack(data, sheet) {
       ]
     }),
   )
-  return { eye: head.eye, geometry, joints, guns, sheet, materials: new Map() }
+  // The arms that hold a handlebar, and how the right hand holds a weapon.
+  const { L, R } = head.arms,
+    [a, b, c, d, e, f, g, h, i] = head.grip.turn
+  for (const [side, at] of Object.entries({ L, R }))
+    ['arm', 'fore', 'hand'].forEach((k, n) => (joints[k + side] = new T.Vector3(...at[n])))
+  return {
+    eye: head.eye,
+    geometry,
+    joints,
+    guns,
+    sheet,
+    hands: { L: new T.Vector3(...head.hands.L), R: new T.Vector3(...head.hands.R) },
+    grip: {
+      at: new T.Vector3(...head.grip.at),
+      turn: new T.Quaternion().setFromRotationMatrix(
+        new T.Matrix4().set(a, b, c, 0, d, e, f, 0, g, h, i, 0, 0, 0, 0, 1),
+      ),
+      scale: head.grip.scale,
+    },
+    materials: new Map(),
+  }
 }
 const loading = []
 // Fetch a character once, however many views ask for it.
@@ -231,6 +267,16 @@ function weapon(team, id, near) {
   const key = id * 2 + Number(near)
   weapons[team][key] ??= near ? firearm(id, team, true).root : silhouette(id, team)
   return weapons[team][key].clone()
+}
+
+// The turn that lays the X axis along `a` and the Y axis along `b`, which is square to it.
+const basis = (a, b) =>
+  new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(a, b, a.clone().cross(b)))
+// The turn that points a weapon's barrel along `ahead` with its top toward `up`.
+function point(ahead, up) {
+  const z = ahead.clone().negate().normalize(),
+    x = up.clone().cross(z).normalize()
+  return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x, z.clone().cross(x), z))
 }
 
 // Someone in the match. `root` stands at their feet and carries everything that is drawn.
@@ -287,6 +333,8 @@ export class Person {
     this.low = 0
     this.pitch = 0
     this.last = null
+    this.raise = this.alert = this.jolt = this.leave = 0
+    this.gaze = null
   }
   dress(style, tone) {
     if (style === this.style && tone === this.tone) return
@@ -314,6 +362,20 @@ export class Person {
         d2: c.clone().sub(b).normalize(),
         ankle: c,
       }))
+      this.arms = ['L', 'R'].map((side) => {
+        const [a, b, c] = ['arm', 'fore', 'hand'].map((k) => pack.joints[k + side]),
+          d1 = b.clone().sub(a),
+          d2 = c.clone().sub(b)
+        return {
+          side,
+          from: a.clone().sub(pack.joints.chest),
+          upper: d1.length(),
+          lower: d2.length(),
+          d1: d1.normalize(),
+          d2: d2.normalize(),
+          hinge: d1.clone().cross(d2).normalize(),
+        }
+      })
       this.core.geometry = pack.geometry.core
       this.stance = null
     }
@@ -325,16 +387,18 @@ export class Person {
   hold(stance) {
     if (stance === this.stance) return
     this.stance = stance
+    this.gaze = null
     const { geometry, guns } = this.pack,
       frame = (this.frame = guns[stance])
     this.upper.geometry = geometry[stance]
     this.far.geometry = geometry[stance + 'Far']
-    if (stance !== 'wheel')
-      for (const g of this.guns.flat()) {
-        g.position.copy(frame.at)
-        g.quaternion.copy(frame.turn)
-        g.scale.setScalar(frame.scale)
-      }
+    for (const g of stance === 'wheel' ? [] : this.guns.flat()) {
+      // Riding a Veo, the weapon goes from their back to their hand, so it can't hang from the chest.
+      ;(stance === 'bars' ? this.root : this.bones.chest).add(g)
+      g.position.copy(frame.at)
+      g.quaternion.copy(frame.turn)
+      g.scale.setScalar(stance === 'bars' ? this.pack.grip.scale : frame.scale)
+    }
   }
   // Pick the meshes to draw. `own` is the player's lap as seen from a passenger seat.
   show({ weapon, armed = true, near = true, own = false, hot = null }) {
@@ -351,6 +415,12 @@ export class Person {
     })
     for (const m of [this.core, this.upper, this.far]) m.material = hot || this.surface
     for (const [o, m] of this.meshes) o.material = hot || m
+  }
+  // A shot from a Veo brings the weapon off their back at once, and keeps it up for a moment.
+  fire() {
+    this.alert = 1.1
+    this.jolt = 1
+    this.raise = Math.max(this.raise, 0.7)
   }
   // Where a shot leaves the barrel, in the world.
   muzzle(u) {
@@ -518,6 +588,165 @@ export class Person {
     this.last = null
     this.pace = 0
   }
+  // Bend one arm so its wrist lands on `at` with the hand turned by `hand`, all in the root's own space. The elbow
+  // points along `out`.
+  bend(arm, chest, at, hand, out) {
+    const { side, upper, lower, d1, d2, hinge } = arm,
+      from = v1.copy(arm.from).applyQuaternion(chest.turn).add(chest.at),
+      to = at.clone().sub(from),
+      far = clamp(to.length(), 0.12, (upper + lower) * 0.998)
+    to.normalize()
+    const along = (upper * upper + far * far - lower * lower) / (2 * far),
+      elbow = out.clone().addScaledVector(to, -out.dot(to)).normalize()
+    elbow.multiplyScalar(Math.sqrt(Math.max(0, upper * upper - along * along))).addScaledVector(to, along)
+    const down = to.multiplyScalar(far).sub(elbow).normalize(),
+      axis = elbow.normalize().clone().cross(down).normalize()
+    const arch = basis(elbow, axis).multiply(basis(d1, hinge).invert()),
+      fore = basis(down, axis).multiply(basis(d2, hinge).invert())
+    // The forearm takes up half the twist between the elbow and the hand.
+    const twist = fore.clone().invert().multiply(hand),
+      half = Math.atan2(d2.x * twist.x + d2.y * twist.y + d2.z * twist.z, twist.w)
+    fore.multiply(q1.setFromAxisAngle(d2, turn(0, 2 * half, 1) * 0.5))
+    const { bones } = this
+    bones['arm' + side].quaternion.copy(chest.turn).invert().multiply(arch)
+    bones['fore' + side].quaternion.copy(arch).invert().multiply(fore)
+    bones['hand' + side].quaternion.copy(fore).invert().multiply(hand)
+  }
+  // On a Veo: feet on the board, hands on the bars and the weapon on their back. Aiming brings it up in the right
+  // hand while the left keeps steering.
+  straddle(u, bike, dt, { aim = false, reload = 0 } = {}) {
+    const { joints, hands, grip } = this.pack,
+      { root, bones } = this,
+      { saddle, board } = bike.fit,
+      ease = (rate) => 1 - Math.exp(-dt * rate),
+      pace = Math.abs(bike.speed)
+    bike.body.getWorldPosition(root.position)
+    bike.body.getWorldQuaternion(root.quaternion)
+    this.alert = Math.max(0, this.alert - dt)
+    this.raise = lerp(this.raise, +(aim || this.alert > 0), ease(aim ? 17 : 9))
+    this.jolt *= Math.exp(-dt * 14)
+    const up = smooth(0, 1, this.raise)
+    // Where they are looking, as seen from the leaning bike. Left is positive.
+    const yaw = u.yaw || 0,
+      pitch = clamp(u.pitch || 0, -1.2, 1.2),
+      sight = new T.Vector3(
+        Math.sin(yaw) * Math.cos(pitch),
+        Math.sin(pitch),
+        -Math.cos(yaw) * Math.cos(pitch),
+      )
+    sight.applyQuaternion(q1.copy(root.quaternion).invert())
+    if (this.gaze) sight.lerp(this.gaze, Math.exp(-dt * 24)).normalize()
+    this.gaze = sight.clone()
+    const side = Math.atan2(-sight.x, -sight.z),
+      rise = Math.asin(clamp(sight.y, -1, 1))
+    // The right arm reaches further out than across, so the chest turns more for a target on the left. The hips
+    // join in for one behind.
+    const wide = Math.abs(side),
+      twist =
+        Math.sign(side) * (side > 0 ? 0.62 : 0.5) * Math.min(wide, 1.25) +
+        Math.sign(side) * 0.5 * Math.max(0, wide - 1.25),
+      hipTurn = up * twist * 0.22,
+      tuck = 0.07 + 0.13 * smooth(7, 20, pace) * (1 - up * 0.6)
+    const at = new T.Vector3(bike.tilt * -0.05, saddle[1] + 0.1, saddle[2] + 0.02),
+      seat = new T.Quaternion().setFromEuler(e1.set(0.1, hipTurn, 0, 'YXZ')),
+      lean = new T.Quaternion().setFromEuler(
+        e1.set(
+          -0.1 - tuck + rise * 0.3 * up,
+          up * twist - hipTurn - bike.steer * 0.05,
+          bike.tilt * -0.3,
+          'YXZ',
+        ),
+      )
+    bones.hips.position.copy(at)
+    bones.hips.quaternion.copy(seat)
+    bones.chest.position.copy(joints.chest).sub(joints.hips)
+    bones.chest.quaternion.copy(lean)
+    bones.chest.scale.setScalar(1)
+    const chest = {
+      at: bones.chest.position.clone().applyQuaternion(seat).add(at),
+      turn: seat.clone().multiply(lean),
+    }
+    bones.head.position.copy(joints.head).sub(joints.chest)
+    bones.head.rotation.set(
+      clamp(tuck + rise * (1 - 0.3 * up), -0.7, 0.6),
+      clamp(turn(0, side - up * twist, 1), -1.15, 1.15) * smooth(3.1, 2.2, wide),
+      0,
+      'YXZ',
+    )
+    // Both hands on the bars, wherever they are turned.
+    const bars = new T.Vector3(...bike.fit.bars),
+      steer = bike.helm.quaternion,
+      hold = (k) => hands[k].clone().applyQuaternion(steer).add(bars)
+    const [left, right] = this.arms,
+      shoulder = (arm) => arm.from.clone().applyQuaternion(chest.turn).add(chest.at),
+      out = (x, y, z) => new T.Vector3(x, y, z).applyQuaternion(chest.turn)
+    // The weapon on their back, then in front of the shoulder.
+    const [joint, place, barrel, top] = SLUNG[u.weapon],
+      base = joint === 'hips' ? { at, turn: seat } : chest,
+      gun = {
+        at: new T.Vector3(...place).sub(joints[joint]).applyQuaternion(base.turn).add(base.at),
+        turn: base.turn.clone().multiply(point(new T.Vector3(...barrel), new T.Vector3(...top))),
+      }
+    const kick = this.jolt,
+      flat = new T.Vector3(sight.x, 0, sight.z).normalize(),
+      reach = (right.upper + right.lower) * (u.weapon === 2 ? 0.86 : 0.76) - kick * 0.035,
+      wrist = shoulder(right)
+        .addScaledVector(sight, reach)
+        .add(new T.Vector3(-flat.z * 0.05, -0.07 - reload * 0.1, flat.x * 0.05)),
+      aimed = point(sight, new T.Vector3(0, 1, 0)).multiply(
+        q2.setFromEuler(e1.set(kick * 0.09 + reload * 0.7, 0, 0.1 + reload * 0.8, 'YXZ')),
+      )
+    const hand = steer.clone().slerp(aimed.clone().multiply(grip.turn), up),
+      grab = hold('R').lerp(wrist, up)
+    grab.x += 0.1 * Math.sin(Math.PI * up)
+    this.bend(right, chest, grab, hand, out(0.55, lerp(-0.75, -1, up), lerp(0.35, 0.1, up)))
+    // The hand may not reach where it was sent, so the weapon goes where the hand really is.
+    const real = this.wrist(right, chest)
+    gun.at.lerp(real.sub(grip.at.clone().applyQuaternion(aimed)), up)
+    gun.turn.slerp(aimed, up)
+    for (const g of this.guns[u.weapon]) {
+      g.position.copy(gun.at)
+      g.quaternion.copy(gun.turn)
+    }
+    // The left hand lets go when the shoulder turns too far from the bars, and rests on the thigh.
+    const grasp = hold('L'),
+      gap = grasp.distanceTo(shoulder(left)) / (left.upper + left.lower)
+    this.leave = lerp(this.leave, smooth(0.97, 1.12, gap), ease(12))
+    const thigh = new T.Vector3(-0.13, 0.12, -0.2).applyQuaternion(seat).add(at)
+    this.bend(
+      left,
+      chest,
+      grasp.lerp(thigh, this.leave),
+      steer.clone().slerp(new T.Quaternion().setFromEuler(e1.set(0.5, hipTurn + 0.2, 0)), this.leave),
+      out(-0.55, -0.75, 0.35),
+    )
+    // Feet on the board. Standing still, the left one steps down to the ground.
+    const wait = 1 - smooth(0.6, 2.6, pace),
+      undo = seat.clone().invert()
+    for (const leg of this.legs) {
+      const drop = wait * Number(leg.sign < 0),
+        foot = new T.Vector3(
+          leg.sign * lerp(0.132, 0.3, drop),
+          leg.ankle.y + lerp(board, 0.3 * Math.sin(bike.tilt), drop),
+          lerp(-0.05, 0.08, drop),
+        )
+      foot.sub(at).applyQuaternion(undo)
+      this.reach(leg, foot, -0.1 + 0.06 * (1 - drop), -hipTurn - 0.05 * leg.sign)
+    }
+    this.last = null
+    this.pace = 0
+  }
+  // Where an arm's wrist ended up, in the root's own space.
+  wrist({ side, from, upper, lower, d1, d2 }, chest) {
+    const arch = chest.turn.clone().multiply(this.bones['arm' + side].quaternion),
+      fore = arch.clone().multiply(this.bones['fore' + side].quaternion)
+    return from
+      .clone()
+      .applyQuaternion(chest.turn)
+      .add(chest.at)
+      .addScaledVector(d1.clone().applyQuaternion(arch), upper)
+      .addScaledVector(d2.clone().applyQuaternion(fore), lower)
+  }
 }
 // The player's own sleeves and hands, ready to hang on a first-person weapon.
 export function arms(style, tone, id) {
@@ -526,14 +755,14 @@ export function arms(style, tone, id) {
   m.frustumCulled = false
   return m
 }
-export const stance = (u) => (u.seat === 0 ? 'wheel' : holds[u.weapon])
+export const stance = (u) => (onVeo(u) ? 'bars' : u.seat === 0 ? 'wheel' : holds[u.weapon])
 // Everything a renderer should draw once behind the loading screen, so nothing hitches later.
 export function rehearsal(scene) {
   const people = cast.map((_, style) => {
     const p = new Person(style >> 1)
     p.dress(style, 0)
     p.root.position.set(style - 1.5, 0, -4)
-    const extra = ['rifle', 'pistol', 'wheel'].flatMap((s) =>
+    const extra = ['rifle', 'pistol', 'wheel', 'bars'].flatMap((s) =>
       [s, s + 'Far'].map((name) => {
         const m = new T.SkinnedMesh(packs[style].geometry[name], p.surface)
         m.bind(p.skeleton, new T.Matrix4())

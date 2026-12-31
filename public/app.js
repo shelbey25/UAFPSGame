@@ -1,18 +1,27 @@
+import {
+  Controller,
+  PlayerPad,
+  combineInputs,
+  lookDelta,
+  neutral,
+  padDefaults,
+  utilityKeys,
+} from './gamepad.js'
+import { PadMenu, padRows, tester, showPad, padIcon, statusLabel } from './pad-ui.js'
 import { hudBar, cartPanel, deployScreen } from './hud.js'
 import { locker, castScreen, squadScreen } from './locker.js'
-import { callsigns, cast, SQUAD, loadout, looks, roster, canDeploy, gadget, HOLD, joyride } from './rules.js'
+import { callsigns, cast, SQUAD, loadout, looks, roster, canDeploy, gadget, HOLD } from './rules.js'
 import { icon } from './icons.js'
-import { mapDraw, orderText } from './map.js'
+import { briefing, missionStats, missionHUD, missionReturn, missionMap } from './campaign-ui.js'
+import { campaignKit, packs, rivals, volumes } from './mission.js'
+import { mapDraw, orderText, mapBounds, mapFloor } from './map.js'
 import { sound, volume, motor } from './audio.js'
 import { sag, rise, MUZZLE } from './ballistics.js'
+import { toward } from './chase.js'
 import {
   kits,
   teams,
   houses,
-  X,
-  Z,
-  minX,
-  minZ,
   RADIUS,
   LIMIT,
   DURATION,
@@ -20,6 +29,10 @@ import {
   clamp,
   rayWall,
   fragile,
+  rideOf,
+  onVeo,
+  atWheel,
+  plate,
 } from './world.js'
 const $ = (id) => document.getElementById(id)
 const hide = (id, v = true) => ($(id).hidden = v)
@@ -38,6 +51,7 @@ const settings = {
   quality: 2,
   resolution: 1,
   sensitivity: 1,
+  ...padDefaults,
   volume: 0.55,
   muted: false,
   optics: true,
@@ -53,6 +67,9 @@ const kit = {
   looks: looks(saved.looks),
   squad: roster(saved.squad),
 }
+const campaign = campaignKit(JSON.parse(localStorage.gorgasKit || 'null'), kit)
+const saveCampaign = () => (localStorage.gorgasKit = JSON.stringify(campaign))
+let editPack = 0
 let slot = 0,
   member = 0,
   draft = null,
@@ -63,6 +80,41 @@ const save = () => {
   localStorage.cfKit = JSON.stringify(kit)
 }
 const keys = new Set()
+const controller = new Controller(),
+  playerPad = new PlayerPad(),
+  padMenu = new PadMenu()
+let usingPad = false,
+  padToss = false,
+  nearCar = false,
+  cursor = null
+function hints() {
+  for (const el of document.querySelectorAll('kbd[data-pad]')) {
+    el.dataset.keyName ??= el.textContent
+    el.textContent = usingPad ? el.dataset.pad : el.dataset.keyName
+  }
+}
+function device(pad) {
+  if (usingPad === pad) return
+  usingPad = pad
+  document.body.classList.toggle('usingPad', pad)
+  hints()
+  if (!pad) {
+    padMenu.clear()
+    cursor = null
+    hide('padCursor')
+  }
+}
+function controllerStatus() {
+  const el = $('padStatus'),
+    ready = controller.status === 'ready'
+  el.classList.toggle('ready', ready)
+  el.title = statusLabel[controller.status]
+  el.innerHTML = padIcon + '<span>' + (ready ? 'Controller connected' : 'Xbox controller') + '</span>'
+}
+controllerStatus()
+document.addEventListener('pointerdown', () => device(false), true)
+document.addEventListener('keydown', () => device(false), true)
+
 let state,
   ws,
   team = 0,
@@ -82,6 +134,7 @@ let fallback = false,
   gap = 9, // Pixels between the middle of the crosshair and its lines.
   yaw = 0,
   pitch = 0,
+  rest = 0, // Seconds since the rider of a Veo last looked around, aimed or fired.
   wasLocked = false,
   drag = false,
   lastFrame = 0,
@@ -94,7 +147,7 @@ let fallback = false,
   replay = 0
 const inMatch = () => active && state?.winner === null && !dialog && $('tactical').hidden
 const playing = () => inMatch() && !state.units[team].dead
-// After a cart takes you out, watch the explosion for a moment before choosing a terminal.
+// After a vehicle takes you out, watch the explosion for a moment before choosing a terminal.
 const watching = () => inMatch() && !!state.units[team].dead && performance.now() < replay
 // The gadget in hand, ready to throw along the arc on screen, or -1.
 function inHand() {
@@ -103,7 +156,10 @@ function inHand() {
   return jam || cool[toss] ? -1 : gear[toss]
 }
 const aiming = () =>
-  playing() && state.units[team].seat !== 0 && inHand() < 0 && (keys.has('KeyV') || keys.has('Mouse2'))
+  playing() &&
+  !atWheel(state.units[team]) &&
+  inHand() < 0 &&
+  (keys.has('KeyV') || keys.has('Mouse2') || playerPad.input.aim)
 const send = (m) => {
   if (ws?.readyState === 1) ws.send(JSON.stringify(m))
 }
@@ -114,7 +170,11 @@ const setSound = () => {
 const teamColor = (t) => (t === 0 ? 'red' : t === 1 ? 'blue' : '')
 const clock = (time) => Math.floor(time / 60) + ':' + String(Math.floor(time % 60)).padStart(2, '0')
 const nameOf = (id) =>
-  id < 2 ? houses[id] + ' Lead' : houses[state.units[id].team] + ' ' + callsigns[(id - 2) % SQUAD]
+  state.units[id].role
+    ? rivals[state.units[id].role].name
+    : id < 2
+      ? houses[id] + ' Lead'
+      : houses[state.units[id].team] + ' ' + callsigns[(id - 2) % SQUAD]
 function toast(msg) {
   $('toast').textContent = msg
   hide('toast', false)
@@ -142,8 +202,15 @@ for (let i = 0; i < 34; i++) {
   $('embers').append(e)
 }
 function refreshLocker() {
-  if (dialog === 'refit') {
+  if (dialog === 'refit' || dialog === 'editPack') {
     html('refit', locker(draft, slot))
+    hints()
+    return
+  }
+  if (page === 'campaign') {
+    html('loadout', briefing(campaign, mine()))
+    hints()
+    stage?.then((view) => view?.stop())
     return
   }
   html(
@@ -155,6 +222,7 @@ function refreshLocker() {
         : '<div class="locker-head"><h2>Loadout</h2><p>Commander · Saved automatically</p></div>' +
           locker(kit, slot),
   )
+  hints()
   preview()
 }
 const mine = () => kit.side * 2 + kit.looks[kit.side].style
@@ -174,6 +242,7 @@ async function preview() {
     view.face(...img.dataset.face.split('/').map(Number)).then((src) => (img.src = src))
 }
 function homePage(p) {
+  $('home').classList.toggle('mission', p === 'campaign')
   page = p
   hide('play', p !== 'play')
   hide('loadout', p === 'play')
@@ -183,7 +252,10 @@ function homePage(p) {
   if (p !== 'play') refreshLocker()
   else stage?.then((view) => view?.stop())
 }
-homePage('play')
+homePage(!roomParam && location.hash === '#campaign' ? 'campaign' : 'play')
+window.addEventListener('hashchange', () => {
+  if (!active && !dialog && location.hash === '#campaign') homePage('campaign')
+})
 function refit() {
   if (!state.terminal || state.zones.find((z) => z.id === state.terminal)?.owner !== team) return
   draft = { weapon: state.me.first, mod: state.me.mod, gear: [...state.me.gear] }
@@ -199,10 +271,10 @@ function panel(id, title, contents) {
   html('dialog', '<h2 id="dialogTitle">' + title + '</h2>' + contents)
   hide('modal', false)
 }
-const ctrlRows = [
+const ctrlRows = (mission) => [
   ['W A S D', 'Move / drive'],
   ['Mouse', 'Look · Drag if unlocked'],
-  ['Left click', 'Fire'],
+  ['Left click', 'Fire · Also from a Veo or a passenger seat'],
   ['V / RMB', 'Hold to aim'],
   ['Shift', 'Sprint'],
   ['Space', 'Jump / brake'],
@@ -212,23 +284,41 @@ const ctrlRows = [
   ['R', 'Reload'],
   ['Q / F', 'Hold to line up a throw · Release to throw'],
   ['Z', 'Deploy equipped trap'],
-  ['A – E', 'Choose a friendly terminal after death'],
-  ['Hold E · 8s', 'Capture at a terminal'],
+  ...(mission
+    ? [['D', 'Return at the archive']]
+    : [
+        ['A – E', 'Choose a friendly terminal after death'],
+        ['Hold E · 8s', 'Capture at a terminal'],
+      ]),
   ['B / L', 'Friendly terminal · Ammo / loadout'],
-  ['E', 'Drive or ride in a Joyride / hop out'],
-  ['X', 'Switch Joyride seat · Passengers can shoot'],
-  ['M', 'Map and squad orders'],
-  ['G', 'Regroup teammates / call them aboard'],
+  ['E', 'Get on a Joyride or Veo / hop off'],
+  ['X', 'Switch Joyride seat'],
+  ...(mission
+    ? [['M', 'Floor map and mission progress']]
+    : [
+        ['M', 'Map and squad orders'],
+        ['G', 'Regroup teammates / call them aboard'],
+      ]),
+  ['T / N', 'Campaign · Swap kit / start next wave'],
   ['Tab', 'Scoreboard'],
   ['Esc / P', 'Menu'],
 ]
-function controls() {
+function controls(pad = usingPad) {
+  const mission = active ? !!state?.mission : page === 'campaign'
+  const rows = (pad ? padRows(mission) : ctrlRows(mission))
+    .map(([k, t]) => `<div class="row"><kbd>${k}</kbd><span>${t}</span></div>`)
+    .join('')
   panel(
     'controls',
     'Controls',
-    ctrlRows.map(([k, t]) => '<div class="row"><kbd>' + k + '</kbd><span>' + t + '</span></div>').join('') +
+    `<div class="controlTabs"><button data-action="keyboard" aria-pressed="${!pad}">Keyboard &amp; mouse</button><button data-action="controller" aria-pressed="${pad}">${padIcon} Xbox controller</button></div>` +
+      (pad
+        ? `<div class="controlsGuide">${tester()}<div class="controlList">${rows}</div></div>`
+        : `<div class="keyboardGuide controlList">${rows}</div>`) +
       btn('close', 'Back'),
   )
+  if (pad) showPad($('dialog'), controller, {})
+  $('dialog').parentElement.scrollTop = 0
 }
 function preferences() {
   panel(
@@ -237,6 +327,9 @@ function preferences() {
     [
       ['volume', 'Sound volume', 0, 1, 0.05],
       ['sensitivity', 'Mouse sensitivity', 0.2, 2.5, 0.1],
+      ['stickSpeed', 'Controller look speed', 0.25, 2.5, 0.05],
+      ['aimSpeed', 'Controller aim multiplier', 0.15, 1, 0.05],
+      ['deadZone', 'Stick dead zone', 0.04, 0.35, 0.01],
       ['fov', 'Field of view', 60, 95, 1],
       ['quality', 'Lighting detail', 1, 3, 1],
       ['resolution', 'Render scale', 0.5, 1.65, 0.05],
@@ -268,6 +361,7 @@ function preferences() {
       )
       .join('') +
       [
+        ['invertY', 'Invert controller look Y'],
         ['bodycam', 'Body camera motion'],
         ['optics', 'Lens effects & distortion'],
         ['reduce', 'Reduce flash brightness'],
@@ -303,6 +397,10 @@ function join(code = '') {
     'Join match',
     '<p>Enter the five-character room code from the host.</p><form id="joinForm"><input type="text" id="roomInput" maxlength="5" autocomplete="off" placeholder="CODE" aria-label="Room code" required pattern="[a-zA-Z0-9]{5}"><button class="btn primary">Join match</button></form>',
   )
+  $('roomInput').insertAdjacentHTML(
+    'afterend',
+    `<div id="padCode">${[...'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 'Delete'].map((c) => `<button type="button" data-code="${c}">${c}</button>`).join('')}</div>`,
+  )
   $('roomInput').value = code
   $('roomInput').focus()
   $('joinForm').onsubmit = (e) => {
@@ -327,7 +425,7 @@ async function connectMatch(type, code) {
     toast('Reconnecting to the game server…')
     return
   }
-  send({ type, kit, code })
+  send({ type, kit: type === 'campaign' ? { ...kit, campaign } : kit, code })
 }
 function lobby(m) {
   room = m.code
@@ -350,6 +448,8 @@ function lobby(m) {
 }
 function clearInput() {
   motor(null)
+  playerPad.reset()
+  padToss = false
   keys.clear()
   firing = drag = false
   toss = -1
@@ -362,7 +462,7 @@ function unlock() {
   clearInput()
 }
 function lock() {
-  if (!playing() || document.pointerLockElement) return
+  if (usingPad || !playing() || document.pointerLockElement) return
   try {
     $('view')
       .requestPointerLock()
@@ -382,7 +482,7 @@ function pause() {
     '<p>' +
       teams[team] +
       ' Lead · ' +
-      (solo ? 'Practice vs AI' : 'Room ' + room + ' · Match continues') +
+      (state.mission ? 'Defend Gorgas' : solo ? 'Practice vs AI' : 'Room ' + room + ' · Match continues') +
       '</p>' +
       btn('resume', 'Resume', true) +
       btn('settings', 'Settings') +
@@ -429,7 +529,11 @@ function leave() {
   active = false
   dialog = ''
   room = ''
+  const wasCampaign = !!state?.mission
   state = null
+  hide('return')
+  hide('dispatch')
+  hide('survival')
   motor(null)
   unlock()
   hide('tactical')
@@ -437,7 +541,7 @@ function leave() {
   hide('hud')
   hide('deployment')
   hide('home', false)
-  homePage('play')
+  homePage(wasCampaign ? 'campaign' : 'play')
   if (location.search) history.replaceState({}, '', location.pathname)
 }
 function openMap() {
@@ -453,10 +557,13 @@ function order(mode, extra = {}) {
   sound('ui')
 }
 function drawOrders() {
+  $('tactical').classList.toggle('mission', !!state?.mission)
   html(
     'mapInfo',
     active
-      ? teams[team] + ' · ' + clock(Math.max(0, DURATION - state.time))
+      ? state.mission
+        ? `Gorgas · ${mapFloor(state, team) === 0 ? 'Basement' : 'Floor ' + mapFloor(state, team)} · Archive ${state.mission.integrity}%`
+        : teams[team] + ' · ' + clock(Math.max(0, DURATION - state.time))
       : 'Territory control   /   Tuscaloosa, AL',
   )
   if (!active) {
@@ -465,6 +572,10 @@ function drawOrders() {
       '<h3>Control terminals</h3><p>Hold E at a terminal for 8 seconds to secure a checkpoint. Each checkpoint earns one point per second. Reach 600 points, lead at seven minutes, or eliminate a team with no checkpoints.</p><p>Collect ammo with B or update your equipment with L at a friendly terminal. Gold steps mark stairs. Walk up to reach the second floor. During a match, click the map to direct teammates.</p><p>Gorgas Library is open on every floor. Shoot out its lights and windows.</p>' +
         btn('close', 'Back to play', true),
     )
+    return
+  }
+  if (state.mission) {
+    html('orders', missionMap(state) + btn('close', 'Back to mission', true))
     return
   }
   const allies = state.units.filter((u) => u.team === team && u.id >= 2)
@@ -482,7 +593,13 @@ function drawOrders() {
     ${[...callsigns, 'All four']
       .map((n, i) => {
         const u = allies[i]
-        const info = u ? (u.dead ? 'Down' : u.resupplying ? 'Seeking ammo' : orderText(state.orders[i])) : ''
+        const info = u
+          ? u.dead
+            ? 'Down'
+            : u.resupplying
+              ? 'Seeking ammo'
+              : orderText(state.orders[i], state.zones)
+          : ''
         return `<button class="btn${group === i ? ' selected' : ''}" data-group="${i}"><span>${u ? i + 1 + ' / ' : ''}${n}${u ? '<small>' + kits[u.weapon].name + ' · ' + u.rounds + ' rounds</small>' : ''}</span><small>${info}</small></button>`
       })
       .join('')}
@@ -492,12 +609,13 @@ function drawOrders() {
           `<button class="btn${selectedOrder === mode ? ' selected' : ''}" data-order="${mode}">${name}</button>`,
       )
       .join('')}</div>
-    <p>${['attack', 'defend'].includes(selectedOrder) ? 'Click a terminal to ' + selectedOrder + '.' : 'Click a teammate or select a name. Click the map to move. Shift-click queues stops.'}</p>`,
+    <p>${usingPad ? 'D-pad selects orders. Right stick moves the cursor. A selects, Y queues a stop.' : ['attack', 'defend'].includes(selectedOrder) ? 'Click a terminal to ' + selectedOrder + '.' : 'Click a teammate or select a name. Click the map to move. Shift-click queues stops.'}</p>`,
   )
 }
 $('map').onclick = (e) => {
-  if (!active || !state) return
+  if (!active || !state || state.mission) return
   const rect = $('map').getBoundingClientRect()
+  const { minX, minZ, X, Z } = mapBounds(state)
   const v = {
     x: minX + ((e.clientX - rect.left) / rect.width) * 2 * X,
     z: minZ + ((e.clientY - rect.top) / rect.height) * 2 * Z,
@@ -527,9 +645,35 @@ document.addEventListener('click', async (e) => {
   setSound()
   sound('ui')
   const d = b.dataset
+  if (d.code) {
+    const field = $('roomInput')
+    field.value = d.code === 'Delete' ? field.value.slice(0, -1) : (field.value + d.code).slice(0, 5)
+  }
   if (d.page) {
     if (d.page === 'map') openMap()
     else homePage(d.page)
+  }
+  if (d.primary !== undefined || d.optic !== undefined || d.pack !== undefined) {
+    if (d.primary !== undefined) campaign.weapon = +d.primary
+    if (d.optic !== undefined) campaign.mod = +d.optic
+    if (d.pack !== undefined) campaign.active = +d.pack
+    saveCampaign()
+    refreshLocker()
+  }
+  if (d.editpack !== undefined) {
+    editPack = +d.editpack
+    draft = { weapon: campaign.weapon, mod: campaign.mod, gear: [...campaign.sets[editPack]] }
+    slot = 0
+    panel('editPack', packs[editPack] + ' kit', '<div id="refit"></div>' + btn('savePack', 'Save kit', true))
+    refreshLocker()
+  }
+  if (d.action === 'savePack' && dialog === 'editPack') {
+    campaign.sets[editPack] = draft.gear
+    campaign.weapon = draft.weapon
+    campaign.mod = draft.mod
+    saveCampaign()
+    close()
+    refreshLocker()
   }
   if (d.member !== undefined) {
     member = +d.member
@@ -551,7 +695,8 @@ document.addEventListener('click', async (e) => {
     refreshLocker()
   }
   if (d.weapon !== undefined || d.mod !== undefined || d.device !== undefined) {
-    const edit = dialog === 'refit' ? draft : page === 'team' ? kit.squad[member] : kit
+    const edit =
+      dialog === 'refit' || dialog === 'editPack' ? draft : page === 'team' ? kit.squad[member] : kit
     if (d.device !== undefined) {
       const id = +d.device,
         other = edit.gear.indexOf(id)
@@ -559,7 +704,7 @@ document.addEventListener('click', async (e) => {
       edit.gear[slot] = id
     }
     for (const k of ['weapon', 'mod']) if (d[k] !== undefined) edit[k] = +d[k]
-    if (dialog !== 'refit') save()
+    if (edit !== draft) save()
     refreshLocker()
   }
   if (d.action === 'apply' && dialog === 'refit') {
@@ -588,6 +733,12 @@ document.addEventListener('click', async (e) => {
     case 'settings':
       preferences()
       break
+    case 'keyboard':
+      controls(false)
+      break
+    case 'controller':
+      controls(true)
+      break
     case 'controls':
       controls()
       break
@@ -597,6 +748,7 @@ document.addEventListener('click', async (e) => {
     case 'join':
       join()
       break
+    case 'campaign':
     case 'create':
     case 'solo':
       connectMatch(d.action)
@@ -625,7 +777,7 @@ document.addEventListener('click', async (e) => {
     case 'rematch':
       send({ type: 'rematch' })
       b.disabled = true
-      b.textContent = 'Waiting for opponent'
+      b.textContent = solo ? 'Restarting…' : 'Waiting for opponent'
       break
   }
 })
@@ -634,19 +786,32 @@ $('modal').onclick = (e) => {
 }
 function input() {
   const on = playing()
-  const held = (k) => on && keys.has(k)
+  // Riding a Veo, the point under the crosshair.
+  const mark = renderer?.chase.at,
+    at = mark ? [mark.x, mark.y, mark.z] : undefined
+  if (!on) return { type: 'input', yaw, pitch, at, ...neutral }
+  const held = (k) => keys.has(k)
+  const merged = combineInputs(
+    {
+      f: +held('KeyW') - held('KeyS'),
+      s: +held('KeyD') - held('KeyA'),
+      aim: keys.has('KeyV') || keys.has('Mouse2'),
+      use: !!held('KeyE'),
+      fire: firing,
+      run: held('ShiftLeft') || held('ShiftRight'),
+      jump: held('Space'),
+      crouch: held('KeyC') || held('ControlLeft'),
+    },
+    playerPad.input,
+  )
   return {
     type: 'input',
     yaw,
     pitch,
-    f: +held('KeyW') - held('KeyS'),
-    s: +held('KeyD') - held('KeyA'),
-    aim: aiming(),
-    use: !!held('KeyE'),
-    fire: firing && on && inHand() < 0,
-    run: held('ShiftLeft') || held('ShiftRight'),
-    jump: held('Space'),
-    crouch: held('KeyC') || held('ControlLeft'),
+    ...merged,
+    aim: !atWheel(state.units[team]) && merged.aim && inHand() < 0,
+    fire: merged.fire && inHand() < 0,
+    at,
   }
 }
 function showAim(ads) {
@@ -662,7 +827,8 @@ const scope = kits[1],
   })
 html('scope', marks.join(''))
 function sendInput() {
-  if (!active) return
+  // Wait for this spawn's facing before sending the camera's previous bearing.
+  if (!active || !state || state.units[team].dead) return
   const i = input()
   // Reflect press and release locally, even between server snapshots.
   showAim(i.aim)
@@ -685,6 +851,7 @@ function chooseSpawn(id) {
   sound('ui')
   send({ type: 'deploy', zone: id, death: state.units[team].deaths })
 }
+$('return').querySelector('button').onclick = () => chooseSpawn('D')
 $('deployment').onclick = (e) => {
   const b = e.target.closest('[data-deploy]')
   if (b) chooseSpawn(b.dataset.deploy)
@@ -717,7 +884,14 @@ window.onkeydown = (e) => {
     hide('scoresheet', false)
   }
   keys.add(k)
-  if (k === 'KeyQ' || k === 'KeyF') toss = Number(k === 'KeyF')
+  action(k, false)
+  sendInput()
+}
+function action(k, pad) {
+  if ((k === 'KeyQ' || k === 'KeyF') && state.units[team].car < 0) {
+    toss = Number(k === 'KeyF')
+    padToss = pad
+  }
   // Reaching for a weapon or its sights puts the throwable away.
   if (/^(Digit[123]|KeyV)$/.test(k)) toss = -1
   if (k === 'KeyZ') send({ type: 'item', id: state.me.gear[2] })
@@ -725,21 +899,25 @@ window.onkeydown = (e) => {
     refit()
     return
   }
+  if (state.mission && k === 'KeyT') {
+    toss = -1
+    send({ type: 'switch' })
+  }
+  if (state.mission && k === 'KeyN') send({ type: 'next' })
   if (k === 'KeyB') send({ type: 'supply' })
   if (/^Digit[123]$/.test(k)) send({ type: 'weapon', id: +k[5] - 1 })
   if (k === 'KeyR') send({ type: 'reload' })
   if (k === 'KeyE' && !state.terminal) send({ type: 'car' })
   const riding = state.units[team].car >= 0
   if (k === 'KeyX' && riding) send({ type: 'seat' })
-  if (k === 'KeyG') {
+  if (k === 'KeyG' && !state.mission) {
     send({ type: 'order', group: SQUAD, mode: 'follow' })
-    note(riding ? 'Squad called to your Joyride' : 'Team regrouping')
+    note(riding && !onVeo(state.units[team]) ? 'Squad called to your Joyride' : 'Team regrouping')
   }
-  sendInput()
 }
 window.onkeyup = (e) => {
   keys.delete(e.code)
-  if (toss >= 0 && e.code === ['KeyQ', 'KeyF'][toss]) letGo()
+  if (!padToss && toss >= 0 && e.code === ['KeyQ', 'KeyF'][toss]) letGo()
   if (e.code === 'Tab') hide('scoresheet')
   sendInput()
 }
@@ -771,7 +949,9 @@ document.onmouseup = (e) => {
 }
 document.onmousemove = (e) => {
   if (!playing() || (!document.pointerLockElement && !drag)) return
+  if (e.movementX || e.movementY) device(false)
   const sens = settings.sensitivity * 0.0021 * (aiming() ? (state.units[team].weapon === 1 ? 0.25 : 0.63) : 1)
+  if (e.movementX || e.movementY) rest = 0
   yaw = (yaw + e.movementX * sens) % (Math.PI * 2)
   pitch = clamp(pitch - e.movementY * sens, -1.45, 1.45)
 }
@@ -785,6 +965,7 @@ document.onpointerlockchange = () => {
   }
 }
 window.onblur = () => {
+  controller.clear()
   clearInput()
   if (playing() && solo) pause()
 }
@@ -847,6 +1028,10 @@ function connect() {
         hide('tactical')
         hide('home')
         hide('deployment')
+        hide('return')
+        hide('dispatch')
+        hide('survival')
+        hide('score')
         hide('hud', false)
         dialog = ''
         html('banner', 'Deploying')
@@ -874,6 +1059,7 @@ function connect() {
 connect()
 if (roomParam) join(roomParam)
 function scores(s) {
+  if (s.mission) return missionStats(s, team)
   return (
     '<div class="results">' +
     [0, 1]
@@ -916,28 +1102,43 @@ function crashes(list, me) {
   }
 }
 function update(m) {
+  const oldMission = state?.mission
+  const moved = oldMission && m.mission && state.zones[0].floor !== m.zones[0].floor
   const prev = state?.units[team],
     me = m.units[team],
     cart = m.cars[me.car],
-    driving = me.seat === 0
+    driving = atWheel(me)
   // The driver looks where the cart is pointing. Everyone else aims freely.
-  if (!prev || (prev.dead && !me.dead) || driving || prev.seat === 0) {
-    yaw = me.yaw
-    pitch = me.pitch
+  if (!prev || moved || (prev.dead && !me.dead) || driving || atWheel(prev)) {
+    yaw = moved ? m.zones[0].facing : me.yaw
+    pitch = moved ? 0 : me.pitch
+  }
+  if (moved) {
+    renderer?.reset(false)
+    selectedOrder = 'move'
+    note(`Archive moved · Floor ${m.zones[0].floor} · ${m.zones[0].name}`, 4)
   }
   state = m
   // Whoever joins takes the side the host left open.
   if (!prev && team !== kit.side)
     note(`The host leads the ${teams[kit.side]} · You lead the ${teams[team]}`, 5)
   if (cart && prev && (prev.car !== me.car || prev.seat !== me.seat)) {
+    toss = -1
     const chauffeur = m.units[cart.seats[0]]
     note(
-      driving
-        ? 'You have the wheel'
-        : joyride.seats[me.seat].name + (chauffeur ? ' · ' + nameOf(chauffeur.id) + ' is driving' : ''),
+      onVeo(me)
+        ? plate(me.car) + ' unlocked'
+        : driving
+          ? 'You have the wheel'
+          : rideOf(me.car).seats[me.seat].name +
+            (chauffeur ? ' · ' + nameOf(chauffeur.id) + ' is driving' : ''),
     )
-    sound('seat')
+    sound(onVeo(me) ? 'unlock' : 'seat')
+    rest = Infinity // Settle in behind a Veo straight away.
   }
+  // Hopping off a Veo, keep looking at whatever the crosshair was on.
+  if (prev && onVeo(prev) && me.car < 0 && !me.dead && renderer?.chase.at)
+    ({ yaw, pitch } = toward({ x: me.x, y: me.y + 1.67, z: me.z }, renderer.chase.at))
   if (prev?.dead && !me.dead) {
     note('Redeployed · Full magazines', 2)
     renderer?.reset(false)
@@ -952,28 +1153,56 @@ function update(m) {
   if (!prev && document.hasFocus() && navigator.userActivation?.isActive) lock()
   if (m.winner !== null) {
     hide('deployment')
+    hide('return')
     hide('tactical')
     unlock()
     motor(null)
     panel(
       'result',
-      m.winner < 0 ? 'Draw' : team === m.winner ? 'Victory' : 'Defeat',
-      scores(m) + btn('rematch', 'Rematch', true) + btn('leave', 'Main menu'),
+      m.mission
+        ? m.winner === team
+          ? 'Gorgas secured'
+          : 'Mission failed'
+        : m.winner < 0
+          ? 'Draw'
+          : team === m.winner
+            ? 'Victory'
+            : 'Defeat',
+      scores(m) +
+        btn('rematch', m.mission ? 'Retry mission' : 'Rematch', true) +
+        btn('leave', m.mission ? 'Campaign' : 'Main menu'),
     )
     return
+  }
+  hide('score', !!m.mission)
+  hide('survival', !m.mission)
+  if (m.mission) {
+    missionHUD(m, oldMission, sound, usingPad)
+    if (oldMission && m.mission.active !== oldMission.active) {
+      note(packs[m.mission.active] + ' kit equipped')
+      sound('ui')
+    }
   }
   if (me.dead) {
     if (!prev?.dead) {
       unlock()
       hide('tactical')
       const blast = m.fx.find((f) => f.type === 'boom' && distance(f, me) < 10)
-      if (blast && renderer && m.fx.some((f) => f.id === team && f.how === 'Joyride blast')) {
+      if (blast && renderer && m.fx.some((f) => f.id === team && / blast$/.test(f.how))) {
         replay = lastState + 2600
         renderer.spectate(blast)
       }
     }
-    if (!watching()) deployScreen(m, team)
-  } else hide('deployment')
+    if (!watching()) {
+      if (m.mission) {
+        hide('return', false)
+        missionReturn(m, team)
+      } else deployScreen(m, team, usingPad)
+    }
+  } else {
+    hide('deployment')
+    hide('return')
+  }
   // Glass you ran through yourself has been heard already.
   crashes(
     m.fx.filter((f) => f.type === 'shatter' && !renderer?.early.has(f.id)),
@@ -981,6 +1210,10 @@ function update(m) {
   )
   for (const f of m.fx) {
     if ((playing() || watching()) && !document.hidden) renderer?.event(f, m, team)
+    if (f.type === 'volume') {
+      sound('capture')
+      note('Volume found · ' + volumes[f.book] + ' · ' + m.mission.recovered + '/5', 3)
+    }
     if (f.type === 'full' && f.id === team) note('Ammo already full')
     if (f.id === team && ['supplied', 'equipped', 'pickup'].includes(f.type)) {
       note(
@@ -1019,8 +1252,8 @@ function update(m) {
           teamColor(m.units[f.by].team) +
           '">' +
           nameOf(f.by) +
-          '</span>  blew up  <span>Joyride ' +
-          joyride.numbers[f.car] +
+          '</span>  blew up  <span>' +
+          plate(f.car) +
           '</span>',
         until: lastState + 4800,
       })
@@ -1072,7 +1305,7 @@ function update(m) {
   const info = m.me,
     car = me.car >= 0,
     ads = aiming(),
-    burning = cart?.hp <= joyride.burn
+    burning = car && cart.hp <= rideOf(me.car).burn
   const side = (c) => m.units[c.seats.find((id) => id >= 0)]?.team ?? -1
   const near = m.cars
     .filter(
@@ -1084,47 +1317,53 @@ function update(m) {
         [-1, team].includes(side(c)),
     )
     .sort((a, b) => distance(a, me) - distance(b, me))[0]
-  const lift = !near
-    ? ''
-    : near.hp <= joyride.burn
-      ? 'Joyride on fire · Stand clear'
-      : near.seats[0] < 0
-        ? '[E] Drive Joyride'
-        : '[E] Ride along'
-  const cap = m.zones.find((z) => distance(z, me) < RADIUS)
-  html(
-    'score',
-    '<b class="red">' +
-      m.score[0] +
-      '</b><div>' +
-      m.zones
-        .map(
-          (z) =>
-            '<i class="' +
-            teamColor(z.owner) +
-            (z.contested ? ' contested' : '') +
-            '"><span>' +
-            z.id +
-            '</span></i>',
-        )
-        .join('') +
-      '</div><b class="blue">' +
-      m.score[1] +
-      '</b><small>' +
-      clock(Math.max(0, DURATION - Math.max(0, m.time))) +
-      ' &nbsp; / &nbsp; ' +
-      LIMIT +
-      ' PTS</small>',
-  )
-  hudBar(me, info, toss)
-  cartPanel(m, team)
+  nearCar = !!near
+  const interact = usingPad ? 'Hold [X]' : '[E]'
+  const ride = near && rideOf(near.id),
+    lift = !near
+      ? ''
+      : near.hp <= ride.burn
+        ? ride.name + ' on fire · Stand clear'
+        : near.seats[0] >= 0
+          ? interact + ' Ride along'
+          : interact + (ride.seats.length > 1 ? ' Drive ' : ' Ride ') + ride.name
+  const cap = m.zones.find((z) => distance(z, me) < RADIUS && (!m.mission || Math.abs(z.y - me.y) < 1.5))
+  if (!m.mission)
+    html(
+      'score',
+      '<b class="red">' +
+        m.score[0] +
+        '</b><div>' +
+        m.zones
+          .map(
+            (z) =>
+              '<i class="' +
+              teamColor(z.owner) +
+              (z.contested ? ' contested' : '') +
+              '"><span>' +
+              z.id +
+              '</span></i>',
+          )
+          .join('') +
+        '</div><b class="blue">' +
+        m.score[1] +
+        '</b><small>' +
+        clock(Math.max(0, DURATION - Math.max(0, m.time))) +
+        ' &nbsp; / &nbsp; ' +
+        LIMIT +
+        ' PTS</small>',
+    )
+  hudBar(me, info, toss, usingPad)
+  cartPanel(m, team, usingPad)
   let status = ''
   if (cap && !car) {
     const at = m.terminal === cap.id
     status = !at
       ? 'Terminal ' + cap.id + ' · ' + Math.ceil(distance(me, cap)) + ' m'
       : cap.owner === team
-        ? '[B] Ammo ' + (info.supply > 0 ? Math.ceil(info.supply) + 's' : '') + ' · [L] Loadout'
+        ? (usingPad ? 'Hold [X] Ammo ' : '[B] Ammo ') +
+          (info.supply > 0 ? Math.ceil(info.supply) + 's' : '') +
+          (usingPad ? ' · [←] Loadout' : ' · [L] Loadout')
         : cap.contested
           ? 'Terminal ' + cap.id + ' contested'
           : cap.user >= 0
@@ -1138,8 +1377,9 @@ function update(m) {
               's<div class="progress"><i style="width:' +
               (100 * cap.progress) / (30 * HOLD) +
               '%"></i></div>'
-            : 'Hold [E] · Capture ' + cap.id + ' · ' + HOLD + 's'
+            : (usingPad ? 'Hold [X] · Capture ' : 'Hold [E] · Capture ') + cap.id + ' · ' + HOLD + 's'
   }
+  if (m.mission && cap?.contested) status = 'Archive under attack · Clear the ring'
   html(
     'prompt',
     me.dead
@@ -1147,12 +1387,16 @@ function update(m) {
       : [
           status,
           burning
-            ? '<b class="danger">On fire · [E] Bail out · ' +
-              Math.ceil((cart.hp / joyride.burn) * joyride.fuse) +
+            ? '<b class="danger">On fire · ' +
+              interact +
+              ' Bail out · ' +
+              Math.ceil((cart.hp / rideOf(me.car).burn) * rideOf(me.car).fuse) +
               's</b>'
             : car
               ? cart.seats[0] < 0
-                ? 'No driver · [X] Switch seat'
+                ? usingPad
+                  ? 'No driver · [→] Switch seat'
+                  : 'No driver · [X] Switch seat'
                 : ''
               : ads || m.terminal
                 ? ''
@@ -1163,7 +1407,9 @@ function update(m) {
               ? 'Reloading'
               : !info.ammo[me.weapon]
                 ? info.reserve[me.weapon]
-                  ? '[R] Reload'
+                  ? usingPad
+                    ? '[X] Reload'
+                    : '[R] Reload'
                   : 'Empty · Find ammo or a friendly terminal'
                 : '',
           info.rooted ? 'Snared' : info.slow ? 'Slowed' : info.jam ? 'Equipment disabled' : '',
@@ -1173,8 +1419,12 @@ function update(m) {
               ? gadget[info.gear[toss]].name + ' ready in ' + Math.ceil(info.cool[toss]) + 's'
               : renderer?.arc.blocked
                 ? 'Too close to throw'
-                : 'Release [' + 'QF'[toss] + '] to throw · Right-click to cancel',
-          !document.pointerLockElement && !driving && !ads
+                : 'Release [' +
+                  (padToss ? utilityKeys[toss] : 'QF'[toss]) +
+                  '] to throw · ' +
+                  (padToss ? 'LT' : 'Right-click') +
+                  ' to cancel',
+          !usingPad && !document.pointerLockElement && !driving && !ads
             ? fallback
               ? 'Drag to aim · Click to fire'
               : 'Click to capture mouse'
@@ -1187,7 +1437,7 @@ function update(m) {
   $('flash').style.opacity = Math.min(info.flash, 1) * (settings.reduce ? 0.3 : 1)
   showAim(ads)
   hide('aim', driving || !!me.dead)
-  motor(car && playing() ? me.speed : null)
+  motor(car && playing() ? me.speed : null, onVeo(me))
   if (me.speed > 1 && !me.dead && !car && lastState > step) {
     sound('step')
     step = lastState + Math.max(250, 520 - me.speed * 30)
@@ -1197,14 +1447,28 @@ function update(m) {
     alarm = lastState + 480
   }
 }
+// On a Veo the view turns with the bike as long as you look roughly ahead. Leave it alone and it settles back in
+// behind the bike.
+function glance(me, dt) {
+  const off = Math.atan2(Math.sin(renderer.bearing - yaw), Math.cos(renderer.bearing - yaw))
+  yaw += renderer.swing * clamp((1.5 - Math.abs(off)) / 0.6, 0, 1)
+  rest += dt
+  if (rest === Infinity || (rest > 1.6 && me.speed > 2)) {
+    const k = 1 - Math.exp(-dt * Math.min(4, (rest - 1.6) * 5))
+    yaw += off * k
+    pitch += (-0.07 - pitch) * k
+  }
+  yaw %= Math.PI * 2
+}
 function labels(ads) {
   const me = state.units[team]
   const points = []
   const seen = []
   for (const z of [...state.zones].sort((a, b) => distance(a, me) - distance(b, me))) {
-    const d = Math.round(distance(z, me))
+    const d = Math.round(state.mission ? Math.hypot(distance(z, me), z.y - me.y) : distance(z, me))
     if (d > 625 || (ads && d > 95)) continue
-    const p = renderer.project(z.x, 5.9, z.z)
+    if (state.mission && (d < 2 || (ads && d < 12))) continue
+    const p = renderer.project(z.x, state.mission ? z.y + 2.33 : 5.9, z.z)
     if (!p || seen.some((q) => Math.abs(p[0] - q[0]) < 52 && Math.abs(p[1] - q[1]) < 52)) continue
     seen.push(p)
     points.push(
@@ -1217,10 +1481,21 @@ function labels(ads) {
         'px"><b>' +
         z.id +
         '</b><small>' +
+        (state.mission ? 'F' + z.floor + ' · ' : '') +
         d +
         ' m</small></div>',
     )
   }
+  if (state.mission && !ads)
+    for (const book of state.mission.books) {
+      const d = Math.round(distance(book, me))
+      if (d > 38 || Math.abs(book.y - me.y) > 2) continue
+      const p = renderer.project(book.x, book.y + 1.9, book.z)
+      if (p)
+        points.push(
+          `<div class="volumeMarker" style="left:${p[0]}px;top:${p[1]}px">★<small>${d} m</small></div>`,
+        )
+    }
   for (const box of state.drops) {
     if (distance(box, me) > 12 || Math.abs(box.y - me.y) > 2 || ads || me.dead) continue
     const p = renderer.project(box.x, box.y + 1, box.z)
@@ -1230,40 +1505,212 @@ function labels(ads) {
   for (const u of state.units) {
     if (u.id === team || u.dead) continue
     if (u.team !== team) {
+      if (
+        u.role &&
+        !ads &&
+        distance(u, me) < 65 &&
+        rayWall(me.x, me.y + 1.65, me.z, u.x - me.x, u.y - me.y, u.z - me.z, 1) === 1
+      ) {
+        const p = renderer.project(u.x, u.y + (u.car >= 0 ? 2.6 : 2.18), u.z)
+        const role = rivals[u.role]
+        if (p)
+          points.push(
+            `<div class="roleTag" style="left:${p[0]}px;top:${p[1]}px;color:${role.color}">${role.name}</div>`,
+          )
+      }
       if (!u.reveal) continue
-      const height = u.car >= 0 ? 2.5 : u.crouch ? 1.65 : 2.16
+      const height = u.car >= 0 && !onVeo(u) ? 2.5 : u.crouch ? 1.65 : 2.16
       const p = renderer.project(u.x, u.y + height, u.z)
       if (p) points.push('<div class="scanMarker" style="left:' + p[0] + 'px;top:' + p[1] + 'px"></div>')
       continue
     }
     if (distance(u, me) > 55 || (u.car >= 0 && u.car === me.car)) continue
-    const p = renderer.project(u.x, u.y + (u.car >= 0 ? 2.45 : 2.16), u.z)
+    const p = renderer.project(u.x, u.y + (u.car >= 0 && !onVeo(u) ? 2.45 : 2.16), u.z)
     if (p) points.push('<div class="friendly" style="left:' + p[0] + 'px;top:' + p[1] + 'px">⌄</div>')
   }
-  // Damaged carts in plain view show how much more they can take.
+  // Damaged vehicles in plain view show how much more they can take.
   for (const c of state.cars) {
-    if (c.wreck || c.hp >= joyride.hp || c.id === me.car || distance(c, me) > 75) continue
+    const { hp, burn, tall } = rideOf(c.id)
+    if (c.wreck || c.hp >= hp || c.id === me.car || distance(c, me) > 75) continue
     if (rayWall(me.x, 1.7, me.z, c.x - me.x, 0, c.z - me.z, 1) < 1) continue
-    const p = renderer.project(c.x, 2.62, c.z)
+    // Above the head of anyone riding a Veo.
+    const p = renderer.project(c.x, Math.max(tall, c.seats[0] >= 0 ? 1.95 : 0) + 0.47, c.z)
     if (p)
       points.push(
         '<div class="hull' +
-          (c.hp <= joyride.burn ? ' burning' : '') +
+          (c.hp <= burn ? ' burning' : '') +
           '" style="left:' +
           p[0] +
           'px;top:' +
           p[1] +
           'px;--fill:' +
-          (c.hp / joyride.hp).toFixed(2) +
+          (c.hp / hp).toFixed(2) +
           '"></div>',
       )
   }
   html('inworld', points.join(''))
 }
+function padScreen() {
+  if (dialog) return dialog
+  if (!$('tactical').hidden) return 'map'
+  if (!active) return 'home/' + page
+  if (playing()) return 'game/' + state.units[team].seat
+  return 'deploy'
+}
+
+function padMap(frame, dt) {
+  if (frame.press.b || frame.press.view) return close()
+  if (!active || state.mission) return padMenu.move($('orders'), frame)
+  if (frame.step) cursor = null
+  if (frame.rx || frame.ry) {
+    padMenu.clear()
+    const rect = $('map').getBoundingClientRect()
+    cursor ??= { x: 0.5, y: 0.5 }
+    cursor.x = clamp(cursor.x + dt * frame.rx * 0.82, 0, 1)
+    cursor.y = clamp(cursor.y + (dt * frame.ry * 0.82 * rect.width) / rect.height, 0, 1)
+  }
+  if (!cursor) {
+    hide('padCursor')
+    return padMenu.move($('orders'), frame, '[data-group="' + group + '"]')
+  }
+  const rect = $('map').getBoundingClientRect()
+  const clientX = rect.left + rect.width * cursor.x,
+    clientY = rect.top + rect.height * cursor.y
+  hide('padCursor', false)
+  Object.assign($('padCursor').style, { left: clientX + 'px', top: clientY + 'px' })
+  if (frame.press.a || frame.press.y) $('map').onclick({ clientX, clientY, shiftKey: frame.press.y })
+}
+
+function padPanel(frame) {
+  const { press } = frame
+  if (press.b || (press.menu && dialog === 'pause')) {
+    if (dialog) close()
+    else if (page !== 'play') homePage('play')
+    return
+  }
+  if (dialog === 'controls') {
+    if (press.lb || press.rb) controls(press.rb)
+    const body = $('dialog').parentElement
+    if (frame.ry) body.scrollTop += frame.ry * 16
+    if (frame.step === 'down' || frame.step === 'up') body.scrollTop += frame.step === 'down' ? 90 : -90
+    if (press.a && !$('dialog').querySelector('.padTester')) controls(true)
+    return
+  }
+  if (dialog === 'join' && press.x) $('roomInput').value = $('roomInput').value.slice(0, -1)
+  if (dialog) {
+    const first =
+      dialog === 'join' && !$('roomInput').value
+        ? '[data-code="A"]'
+        : dialog === 'settings'
+          ? 'input'
+          : dialog === 'refit' || dialog === 'editPack'
+            ? '[data-weapon].selected'
+            : 'button.primary'
+    return padMenu.move($('dialog'), frame, first)
+  }
+  const tabs = [...document.querySelectorAll('nav [data-page]')]
+  if (press.lb || press.rb) {
+    const i = tabs.findIndex((b) => b.dataset.page === page)
+    tabs[(i + tabs.length + (press.rb ? 1 : -1)) % tabs.length].click()
+    padMenu.clear()
+    return
+  }
+  if (press.menu) return preferences()
+  if (press.view) return controls(true)
+  padMenu.move(
+    $('home'),
+    frame,
+    page === 'play' || page === 'campaign' ? 'button.primary' : '#loadout button.selected',
+  )
+}
+
+function readController(now, dt) {
+  if (document.hidden || !document.hasFocus()) return
+  const screen = padScreen()
+  const frame = controller.poll(now, screen, settings)
+  if (frame.changed) {
+    controllerStatus()
+    const lost = usingPad && controller.status !== 'ready'
+    if (padToss) toss = -1
+    playerPad.reset()
+    padToss = false
+    if (!keys.has('Tab')) hide('scoresheet')
+    if (lost) {
+      device(false)
+      sendInput()
+      if (solo && playing()) pause()
+      toast('Controller disconnected · Keyboard and mouse available')
+    } else if (controller.status === 'ready') {
+      device(true)
+      if (dialog !== 'controls')
+        toast(active ? 'Controller connected' : 'Controller connected · View for controls')
+    }
+  }
+  if (dialog === 'controls' && $('dialog').querySelector('.padTester'))
+    showPad($('dialog'), controller, frame)
+  if (!frame.held) return
+  if (frame.active) device(true)
+  if (frame.fresh) {
+    padMenu.clear()
+    cursor = null
+    hide('padCursor')
+    playerPad.reset()
+  }
+  if (screen === 'map') {
+    if (frame.press.menu && active) return pause()
+    if (usingPad) padMap(frame, dt)
+    return
+  }
+  if (dialog || !active) {
+    if (usingPad) padPanel(frame)
+    return
+  }
+  if (!state) return
+  if (frame.press.menu) return pause()
+  if (!playing()) {
+    if (frame.press.view) return openMap()
+    if (usingPad && !watching())
+      padMenu.move(state.mission ? $('return') : $('destinations'), frame, '[aria-pressed=true]')
+    return
+  }
+  const me = state.units[team],
+    driver = atWheel(me)
+  const was = playerPad.input
+  const { actions, score } = playerPad.update(frame, now, {
+    driver,
+    riding: me.car >= 0,
+    terminal: state.terminal,
+    nearCar,
+    friendly: !!state.terminal && state.zones.some((z) => z.id === state.terminal && z.owner === team),
+    weapon: me.weapon,
+    campaign: !!state.mission,
+  })
+  if (!keys.has('Tab')) hide('scoresheet', !score)
+  if (!driver && (frame.rx || frame.ry)) {
+    rest = 0
+    const [dx, dy] = lookDelta(frame, dt, settings, aiming(), me.weapon === 1)
+    yaw = (yaw + dx) % (Math.PI * 2)
+    pitch = clamp(pitch - dy, -1.45, 1.45)
+  }
+  for (const k of actions) {
+    if (k === 'map') return openMap()
+    if (k === 'cancel') toss = -1
+    else if (k.startsWith('release')) {
+      if (padToss && k === 'release' + 'QF'[toss]) letGo()
+    } else if (k === 'car') send({ type: 'car' })
+    else action(k, true)
+    if (!playing()) return
+  }
+  // The regular 30 Hz stream carries analog movement. Send fast taps immediately.
+  const current = playerPad.input
+  if (actions.length || ['jump', 'fire', 'use', 'aim'].some((k) => was[k] !== current[k])) sendInput()
+}
+
 function frame(now) {
   requestAnimationFrame(frame)
   const dt = Math.min(0.075, (now - lastFrame) * 0.001)
   lastFrame = now
+  readController(now, dt)
   const live = playing()
   if (!renderer || !(live || watching())) return
   const i = input(),
@@ -1276,8 +1723,11 @@ function frame(now) {
   gap += (wide - gap) * (1 - Math.exp(-dt * (wide > gap ? 40 : 15)))
   $('aim').style.setProperty('--gap', gap.toFixed(1) + 'px')
   $('aim').style.setProperty('--open', clamp((gap - 5) / 8, 0, 1).toFixed(2))
-  // A passenger's view swings with the cart, but holds steady on target while aiming or firing.
-  if (me.seat > 0 && !i.aim && !firing) yaw = (yaw + renderer.swing) % (Math.PI * 2)
+  $('aim').classList.toggle('blocked', renderer.chase.blocked)
+  // A rider's view swings with the vehicle, but holds steady on target while aiming or firing.
+  if (i.aim || i.fire) rest = 0
+  else if (onVeo(me)) glance(me, dt)
+  else if (me.seat > 0) yaw = (yaw + renderer.swing) % (Math.PI * 2)
   mapDraw($('radar'), state, team, yaw, true)
   html('notice', now < noticeUntil ? notice : '')
   if (live) labels(i.aim)

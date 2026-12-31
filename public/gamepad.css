@@ -1,0 +1,160 @@
+.padFocus {
+  outline: 3px solid #ffe8a1 !important;
+  outline-offset: 3px;
+  scroll-margin: 28px;
+}
+#padStatus {
+  color: #c1cddb;
+  letter-spacing: 0.055em;
+}
+#padStatus.ready,
+.padConnection.ready {
+  color: #84efba;
+}
+.padConnection {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #ffda91;
+  font: 700 16px var(--display);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.padConnection::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+  box-shadow: 0 0 10px currentColor;
+}
+.dialog:has(.controlsGuide) {
+  width: min(94vw, 880px);
+}
+.controlTabs {
+  display: flex;
+  gap: 10px;
+  margin: 0 0 18px;
+}
+.controlTabs button {
+  flex: 1;
+  background: #ffffff08;
+  color: var(--dim);
+  border: 1px solid var(--line);
+  font-size: 16px;
+  height: 40px;
+  justify-content: center;
+}
+.controlTabs [aria-pressed='true'] {
+  color: white;
+  background: #ac123844;
+  border-color: var(--red);
+}
+.controlsGuide {
+  display: grid;
+  grid-template-columns: 0.85fr 1.3fr;
+  gap: 28px;
+}
+.keyboardGuide {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  column-gap: 30px;
+}
+.dialog .controlList .row {
+  border-bottom: 1px solid #ffffff15;
+  margin: 0;
+  padding: 5px 0;
+  min-height: 32px;
+}
+.controlList kbd {
+  white-space: nowrap;
+}
+.padTester {
+  padding: 18px;
+  background: #080e1694;
+  align-self: start;
+  border: 1px solid var(--line);
+}
+.padTester svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 20px auto 10px;
+}
+.padTester [data-key] {
+  fill: #121a24;
+  stroke: #59667a;
+  stroke-width: 1.3;
+  --accent: #f5f7ff;
+}
+.padTester .padWell {
+  fill: #1d242d;
+  stroke: #475468;
+}
+.padTester text {
+  font: 700 11px Inter;
+  fill: var(--accent);
+  stroke: none;
+  text-anchor: middle;
+}
+.padTester [data-key].lit {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+.padTester [data-key].lit text {
+  fill: #060d14;
+}
+.padTester h3 {
+  margin: 20px 0 5px;
+  font: 700 19px var(--display);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.padTester p {
+  font-size: 13px;
+  margin: 0;
+}
+#padCursor {
+  position: fixed;
+  width: 22px;
+  height: 22px;
+  transform: translate(-50%, -50%);
+  border: 2px solid #fff;
+  border-radius: 50%;
+  outline: 1px solid #04080e;
+  box-shadow: 0 0 8px #0009;
+  pointer-events: none;
+  background: radial-gradient(circle, #ffda83 0 2px, #171615 2px 3px, transparent 3px);
+}
+#padCode {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 7px;
+  margin-top: 18px;
+}
+#padCode button {
+  justify-content: center;
+  background: #ffffff0c;
+  border: 1px solid var(--line);
+  height: 34px;
+}
+#padCode button:last-child {
+  grid-column: span 8;
+}
+body:not(.usingPad) #padCode,
+body:not(.usingPad) .padOnly,
+.usingPad .keyboardOnly {
+  display: none;
+}
+@media (max-width: 790px) {
+  .controlsGuide,
+  .keyboardGuide {
+    grid-template-columns: 1fr;
+  }
+  .padTester svg {
+    max-width: 240px;
+  }
+  #padStatus span {
+    display: none;
+  }
+}

@@ -6,6 +6,8 @@
     <title>Crimson Front — Territory Control</title>
     <link rel="icon" href="/mark.svg" />
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/campaign.css" />
+    <link rel="stylesheet" href="/gamepad.css" />
     <link rel="preload" href="/anton.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body>
@@ -17,7 +19,7 @@
       <header>
         <img class="logo" alt="Crimson Front" src="mark.svg" />
         <nav>
-          <button data-page="play" class="active">Play</button><button data-page="cast">Characters</button
+          <button data-page="play" class="active">Play</button><button data-page="campaign">Campaign</button><button data-page="cast">Characters</button
           ><button data-page="loadout">Loadout</button><button data-page="team">Teammates</button
           ><button data-page="map">Tactical map</button>
         </nav>
@@ -53,6 +55,8 @@
       <main id="loadout" hidden></main>
       <footer>
         <button data-action="controls"><i data-icon="keyboard"></i>Controls</button>
+        <button id="padStatus" data-action="controller" aria-label="Xbox controller setup"></button>
+        <a class="mapCredit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
         <div class="place">
           <i data-icon="pin"></i><span>University of Alabama<small>Tuscaloosa, AL</small></span>
         </div>
@@ -60,6 +64,10 @@
     </div>
     <div id="hud" hidden>
       <div id="score"></div>
+      <div id="survival" hidden></div>
+      <div id="dispatch" hidden>
+        <strong>Capstone Radio</strong><span id="line" role="status"></span>
+      </div>
       <div id="inworld"></div>
       <div id="feed"></div>
       <div id="damage"></div>
@@ -71,7 +79,7 @@
       <div id="prompt"></div>
       <div id="mini">
         <canvas id="radar" width="400" height="400"></canvas>
-        <div><kbd>M</kbd> Tactical map</div>
+        <div><kbd data-pad="View">M</kbd> Tactical map</div>
       </div>
       <div id="cart" hidden></div>
       <div id="belt">
@@ -82,6 +90,11 @@
       <div id="banner"></div>
       <div id="scoresheet" hidden></div>
     </div>
+    <section id="return" hidden>
+      <div><h2>Tagged out</h2><p id="returnInfo"></p>
+        <button class="btn primary"><kbd data-pad="A">D</kbd><span id="returnLabel"></span></button>
+      </div>
+    </section>
     <section id="deployment" aria-labelledby="deployTitle" hidden>
       <div class="dropPanel">
         <div class="dropHead">
@@ -98,7 +111,7 @@
         <div class="dropFoot">
           <span id="deployHint" aria-live="polite"></span><span id="deployBonus"></span>
         </div>
-        <div class="dropKeys"><kbd>M</kbd> Team orders &nbsp; <kbd>Esc</kbd> Match menu</div>
+        <div class="dropKeys"><kbd data-pad="View">M</kbd> Team orders &nbsp; <kbd data-pad="Menu">Esc</kbd> Match menu</div>
       </div>
     </section>
     <div id="tactical" hidden>
@@ -110,10 +123,12 @@
       <div class="mapbody">
         <canvas id="map" width="1752" height="1505"></canvas>
         <div id="orders"></div>
+        <div id="padCursor" hidden></div>
       </div>
       <div class="mapfoot"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
-        <span><b class="red">◆</b> Frat Guys</span><span><b class="blue">◆</b> Sorority Girls</span
-        ><span>◇ Neutral</span><span>▰ Joyride</span><span><b class="stairs">≡</b> Stairs</span><span>+ Ammo</span><span><kbd>M</kbd> Close map</span>
+        <span class="missionKey">◆ Archive</span><span class="missionKey"><b class="red">●</b> Projections</span><span class="missionKey">★ Volumes</span>
+        <span class="controlKey"><b class="red">◆</b> Frat Guys</span><span class="controlKey"><b class="blue">◆</b> Sorority Girls</span
+        ><span class="controlKey">◇ Neutral</span><span>▰ Joyride</span><span><b class="veo">▰</b> Veo</span><span><b class="stairs">≡</b> Stairs</span><span>+ Ammo</span><span><kbd data-pad="View">M</kbd> Close map</span>
       </div>
     </div>
     <div id="modal" hidden>

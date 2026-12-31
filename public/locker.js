@@ -1,3 +1,4 @@
+import { utilityKeys } from './gamepad.js'
 import { kits, mods, teams } from './world.js'
 import { gadget, roles, attachments, callsigns, cast, tones } from './rules.js'
 import { weaponIcon } from './icons.js'
@@ -21,7 +22,7 @@ export function locker(kit, slot, team = false) {
         ? ''
         : `<div class="devices">
       <div class="eyebrow">Select a slot, then choose equipment</div>
-      <div class="slots">${gear.map((id, i) => `<button data-slot="${i}" class="option${selected(i === slot)}"><kbd>${'QFZ'[i]}</kbd>${gadget[id].name}<small>${i === 2 ? 'Trap' : 'Throwable ' + (i + 1)} · ${gadget[id].cd}s</small></button>`).join('')}</div>
+      <div class="slots">${gear.map((id, i) => `<button data-slot="${i}" class="option${selected(i === slot)}"><kbd data-pad="${utilityKeys[i]}">${'QFZ'[i]}</kbd>${gadget[id].name}<small>${i === 2 ? 'Trap' : 'Throwable ' + (i + 1)} · ${gadget[id].cd}s</small></button>`).join('')}</div>
       <div class="eyebrow">${slot === 2 ? 'Choose one trap' : 'Choose two distinct throwables'} · Cooldowns</div>
       <div class="deviceslist">${gadget
         .filter((d) => d.trap === (slot === 2))

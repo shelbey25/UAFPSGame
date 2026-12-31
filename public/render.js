@@ -1,9 +1,11 @@
 import { BodyCam } from './bodycam.js'
+import { archive, projection } from './archive.js'
 import { chimeClock } from './audio.js'
 import { Devices } from './devices.js'
 import { Arc } from './arc.js'
 import { steady, recover, cone } from './ballistics.js'
-import { SQUAD, barrierBox, joyride, KNOCKBACK, MARKER, EXPLOSIVE } from './rules.js'
+import { Chase, eyeOf, toward } from './chase.js'
+import { SQUAD, barrierBox, KNOCKBACK, MARKER, EXPLOSIVE } from './rules.js'
 import * as T from './three.module.js'
 import { buildCampus, Batch } from './campus.js'
 import { texture, assetTasks, veil } from './materials.js'
@@ -22,6 +24,9 @@ import {
   clamp,
   stepFoot,
   carHit,
+  rideOf,
+  onVeo,
+  atWheel,
   separateCars,
   glazing,
   unpack,
@@ -44,6 +49,7 @@ export class Renderer {
     const scene = (this.scene = new T.Scene())
     this.camera = new T.PerspectiveCamera(72, 1, 0.085, 1350)
     this.arena = buildCampus(scene, this.r)
+    this.archive = archive(scene)
     this.optics = new Optics(this.r, this.arena)
     this.particles = new Particles(scene)
     this.vm = new T.Scene()
@@ -124,7 +130,8 @@ export class Renderer {
     this.rays = []
     this.swing = 0
     this.t = 0
-    this.ads = this.kick = this.stow = 0
+    this.chase = new Chase()
+    this.ads = this.kick = this.stow = this.peer = 0
     this.jolt = steady()
     const casing = new Batch()
     casing.profile(
@@ -190,7 +197,8 @@ export class Renderer {
   reset(fresh = true) {
     this.pos = this.witness = null
     this.body.reset()
-    this.ads = this.kick = this.stow = 0
+    this.chase.reset()
+    this.ads = this.kick = this.stow = this.peer = 0
     this.jolt = steady()
     this.flash.intensity = 0
     this.optics.reset()
@@ -210,15 +218,25 @@ export class Renderer {
     }
     for (const u of this.people) u.root.visible = false
   }
+  // Rigs are cached by team and slot. Campaign has no slots on the player's side.
+  personFor(u) {
+    return this.people[u.slot < 0 ? u.team : 2 + u.team * SQUAD + u.slot]
+  }
   event(f, state, team) {
     if (f.type === 'shot') {
       const me = f.id === team,
-        unit = state.units[f.id]
-      const start = me
+        unit = state.units[f.id],
+        person = this.personFor(unit),
+        inside = me && !(onVeo(unit) && this.outside)
+      // Whatever leaves the weapon keeps the speed of the vehicle it was fired from.
+      const lift = this.fleet.carts[unit.car],
+        carry = lift ? vec(Math.sin(lift.yaw), 0, -Math.cos(lift.yaw)).multiplyScalar(lift.speed) : vec()
+      if (onVeo(unit)) person.fire()
+      const start = inside
         ? vec((unit.weapon === 2 ? 0.196 : 0.15) * (1 - this.ads), unit.weapon === 2 ? -0.17 : -0.153, -0.87)
             .applyQuaternion(this.camera.quaternion)
             .add(this.camera.position)
-        : this.people[f.id].muzzle(unit)
+        : person.muzzle(unit)
       const end = vec(f.x, f.y, f.z)
       const ray = this.rays.find((p) => p.life <= 0)
       if (ray) {
@@ -226,9 +244,10 @@ export class Renderer {
         ray.material.color.set(tracers[f.mod] || 0xffdc89)
         ray.frustumCulled = false
         ray.visible = true
+        ray.carry = carry
         ray.life = 0.083
       }
-      this.particles.emit(start, 'muzzle', this.t)
+      this.particles.emit(start, 'muzzle', this.t, carry)
       if (this.arena.gorgas.holds(start)) this.particles.muzzle(start)
       const along = end.clone().sub(start).normalize(),
         near = end.clone().addScaledVector(along, -0.12)
@@ -240,10 +259,18 @@ export class Renderer {
         this.flash.intensity = 2.3
         const shell = this.shells.find((p) => p.life <= 0)
         if (!shell) return
+        // Out of the weapon in view, or the one your rider is holding.
+        const turn = inside
+          ? this.camera.quaternion
+          : person.guns[unit.weapon][1].getWorldQuaternion(new T.Quaternion())
         shell.position.copy(
-          vec(0.23, -0.13, -0.41).applyQuaternion(this.camera.quaternion).add(this.camera.position),
+          inside
+            ? vec(0.23, -0.13, -0.41).applyQuaternion(turn).add(this.camera.position)
+            : person.guns[unit.weapon][1].localToWorld(vec(0.04, -0.06, -0.06)),
         )
-        shell.vel = vec(1.16, 0.75 + Math.random() * 0.71, -0.79).applyQuaternion(this.camera.quaternion)
+        shell.vel = vec(1.16, 0.75 + Math.random() * 0.71, -0.79)
+          .applyQuaternion(turn)
+          .add(carry)
         shell.visible = true
         shell.life = 1.55
         shell.floor = groundAt(unit) + 0.07
@@ -280,7 +307,10 @@ export class Renderer {
   spread(me, info, aim) {
     const wide = cone({ ...info, ...me, spray: this.jolt.spray }, aim),
       lens = 1 - this.optics.uniforms.barrel.value / 2
-    return (Math.tan(wide) * innerHeight) / (2 * Math.tan((this.camera.fov * Math.PI) / 360) * lens)
+    return (
+      (Math.tan(wide) * this.chase.share * innerHeight) /
+      (2 * Math.tan((this.camera.fov * Math.PI) / 360) * lens)
+    )
   }
   spectate(f) {
     this.witness = { x: f.x, z: f.z, yaw: 0.6 - this.fleet.carts[f.car].yaw }
@@ -308,6 +338,9 @@ export class Renderer {
         p.life -= dt
         p.visible = p.life > 0
         p.material.opacity = clamp(p.life * 9, 0, 0.6)
+        const line = p.geometry.attributes.position
+        line.setXYZ(0, line.getX(0) + p.carry.x * dt, line.getY(0), line.getZ(0) + p.carry.z * dt)
+        line.needsUpdate = true
       }
     for (const p of this.shells)
       if (p.visible) {
@@ -347,11 +380,13 @@ export class Renderer {
       me = s.units[team],
       info = s.me,
       riding = me.car >= 0,
-      driving = me.seat === 0
+      driving = atWheel(me),
+      biking = onVeo(me)
     const walls = s.items.filter((i) => i.kind === 12).map(barrierBox)
     const c = this.camera
     let crash = false
     this.breakage(s.broken)
+    this.archive(s.mission, time, s.zones[0], palette[team])
     const scale =
       Math.min(devicePixelRatio, 1.5, Math.sqrt(4300000 / (innerWidth * innerHeight))) * settings.resolution
     const w = Math.round(innerWidth * scale),
@@ -364,17 +399,33 @@ export class Renderer {
     const zoom = input.aim && !me.dead && !driving && !info.reload,
       scoped = zoom && me.weapon === 1
     this.ads = mix(this.ads, +zoom, 1 - Math.exp(-dt * 19))
-    const thermal = zoom && info.mod === 1
+    const thermal = zoom && info.mod === 1,
+      reload = info.reload ? Math.sin((Math.PI * info.reload) / info.total) : 0
+    // On a Veo you watch over your own shoulder, and lean in to look through a scope.
+    this.peer = biking ? mix(this.peer, +(scoped || thermal), 1 - Math.exp(-dt * 24)) : 0
+    this.outside = biking && this.peer < 0.5
     this.fleet.update(s.cars, c.position, time, dt, s.time > 0 ? age : 0, scoped ? 110 : 26, me.car)
     const lift = this.fleet.carts[me.car]
     this.swing = lift && this.lift === lift ? angle(0, lift.yaw - this.bearing, 1) : 0
     this.lift = lift
     this.bearing = lift?.yaw
+    // The motion blur spares what you are riding.
+    const { ride } = this.optics.uniforms
+    ride.value.multiplyScalar(0)
+    if (lift) {
+      const { w, l } = rideOf(lift.id)
+      ride.value
+        .makeRotationY(-lift.yaw)
+        .scale(vec(w + 0.6, 1.15, l + 0.6))
+        .setPosition(lift.x, 1.19, lift.z)
+        .invert()
+    }
     for (const u of s.units) {
-      const person = this.people[u.id],
+      const person = this.personFor(u),
         { root, base } = person,
         cart = u.car >= 0 ? this.fleet.carts[u.car] : null,
-        hidden = u.dead > 0 || (u.id === team && !cart),
+        self = u.id === team,
+        hidden = u.dead > 0 || (self && !cart),
         fresh = !root.visible || distance(root.position, u) > 5,
         k = fresh ? 1 : 1 - Math.exp(-dt * 17)
       root.visible = !hidden
@@ -384,13 +435,22 @@ export class Renderer {
       person.hold(stance(u))
       person.show({
         weapon: u.weapon,
-        armed: u.seat !== 0,
-        near: distance(me, u) < (scoped ? 78 : 17),
+        armed: !atWheel(u),
+        near: distance(me, u) < (scoped ? 78 : 17) && !(self && biking && !this.outside),
         // From a passenger seat you see your own lap, not the inside of your head.
-        own: u.id === team && !driving && !me.dead,
-        hot: thermal && this.hot,
+        own: self && !driving && !this.outside,
+        hot: thermal ? this.hot : u.role && projection(u.role, time),
       })
       base.visible = !cart
+      if (onVeo(u)) {
+        // Your own weapon follows the crosshair without waiting for the server.
+        const sight = self && this.chase.at && toward(eyeOf(cart), this.chase.at)
+        person.straddle({ ...u, ...sight }, cart, dt, {
+          aim: self ? input.aim || input.fire || reload > 0 : u.raised,
+          reload: self ? reload : 0,
+        })
+        continue
+      }
       if (cart) {
         person.ride(u, cart, k)
         continue
@@ -401,9 +461,12 @@ export class Renderer {
       base.position.y = 0.095 + groundAt(u) - u.y
     }
     this.sleeves(me)
-    for (let i = 0; i < s.zones.length; i++) {
-      const { m, flag } = this.arena.flags[i]
-      m.color.set(palette[s.zones[i].owner] || palette[2])
+    for (let i = 0; i < this.arena.flags.length; i++) {
+      const { m, flag, marker } = this.arena.flags[i]
+      marker.visible = !s.mission
+      const zone = s.zones.find((z) => z.id === flag.name)
+      m.color.set(s.mission ? 0x34404a : palette[zone?.owner] || palette[2])
+      if (!marker.visible) continue
       const attr = flag.geometry.attributes.position
       for (let j = 0; j < attr.count; j++)
         attr.setZ(j, Math.sin(time * 4 - attr.getX(j) * 3) * 0.23 * (attr.getX(j) + 1.15))
@@ -416,8 +479,9 @@ export class Renderer {
       follow = 1 - Math.exp(-dt * 45)
     recover(jolt, Math.min(age, 0.1))
     for (const k of ['kick', 'veer', 'spray']) this.jolt[k] = mix(this.jolt[k], jolt[k], follow)
-    let yaw = input.yaw + this.jolt.veer,
-      pitch = input.pitch + this.jolt.kick,
+    if (!biking) this.chase.reset()
+    let yaw = input.yaw + this.jolt.veer * this.chase.share,
+      pitch = input.pitch + this.jolt.kick * this.chase.share,
       from = null
     const walk = riding
         ? Math.min(0.22, me.speed / 90)
@@ -447,9 +511,16 @@ export class Renderer {
       const dist = Math.max(0.5, rayWall(car.x, 1.9, car.z, dx, 0.31, dz, 7.9, 0.3) - 0.35)
       c.position.set(car.x + dx * dist, 1.9 + dist * 0.31, car.z + dz * dist)
       this.pos = null
+    } else if (biking) {
+      const eye = eyeOf(lift),
+        speed = Math.abs(lift.speed)
+      c.position.copy(this.chase.hang(eye, input, { aim: this.ads, speed }, walls, dt)).lerp(eye, this.peer)
+      this.chase.mark(c.position, eye, input, { ...s, walls, team }, dt)
+      this.pos = null
     } else if (riding) {
-      const { x, z } = joyride.seats[me.seat]
-      this.fleet.carts[me.car].body.localToWorld(c.position.set(x, joyride.eye, -z))
+      const { seats, eye } = rideOf(me.car),
+        { x, z } = seats[me.seat]
+      lift.body.localToWorld(c.position.set(x, eye, -z))
       this.pos = null
     } else {
       const pos = { ...me, ...info }
@@ -486,7 +557,10 @@ export class Renderer {
       c.rotation.y += (Math.sin(time * 63 + 1) + 0.6 * Math.sin(time * 109)) * 0.013 * shake
       c.rotation.z += Math.sin(time * 54 + 4) * 0.024 * shake
     }
-    c.fov = mix(driving ? 78 : settings.fov + rig.widen, kits[me.weapon].zoom, this.ads)
+    const wide = biking
+      ? settings.fov - 8 + Math.min(10, Math.abs(lift.speed) * 0.42)
+      : settings.fov + rig.widen
+    c.fov = mix(driving ? 78 : wide, kits[me.weapon].zoom, this.ads)
     c.updateProjectionMatrix()
     c.updateMatrixWorld()
     this.arena.dome.position.copy(c.position)
@@ -505,8 +579,13 @@ export class Renderer {
     this.optics.uniforms.flare.value.set(0.5 + 0.5 * v.x, 0.5 + 0.5 * v.y, flare ? 0.59 : 0)
     this.shade(c, dt)
     this.vm.environmentRotation.y = this.scene.environmentRotation.y + yaw
-    this.laser.visible = info.mod === 0 && !driving && !me.dead && !zoom && !info.reload && !(input.toss >= 0)
-    if (this.laser.visible) {
+    const beam = info.mod === 0 && !me.dead && !info.reload
+    this.laser.visible =
+      beam &&
+      (biking ? this.outside && this.people[team].raise > 0.9 : !driving && !zoom && !(input.toss >= 0))
+    if (this.laser.visible && biking) {
+      this.laser.geometry.setFromPoints([this.people[team].muzzle(me), vec().copy(this.chase.stop)])
+    } else if (this.laser.visible) {
       const start = vec(0.12 + 0.04 * bob, -0.11, -0.64)
           .applyQuaternion(c.quaternion)
           .add(c.position),
@@ -528,7 +607,6 @@ export class Renderer {
       a = this.ads
     // Hold the pistol further out, so both hands stay in view.
     const [hx, hy, hz] = me.weapon === 2 ? [0.15, -0.105, -0.5] : [0.205, -0.142, -0.385]
-    const reload = info.reload ? Math.sin((Math.PI * info.reload) / info.total) : 0
     // Drop the weapon out of the way while the other hand lines up a throw.
     this.stow = mix(this.stow, +(input.toss >= 0), 1 - Math.exp(-dt * 13))
     const lower = Math.max(!input.fire && !zoom ? rig.run * 0.23 : 0, this.stow * 0.3)
@@ -546,16 +624,16 @@ export class Renderer {
     )
     // Only rivals your team has marked carry a reveal timer. Their hidden parts fade as it runs out.
     const marks = s.units
-      .filter((u) => u.reveal && this.people[u.id].root.visible)
+      .filter((u) => u.reveal && this.personFor(u).root.visible)
       .map((u) => ({
-        root: this.people[u.id].root,
+        root: this.personFor(u).root,
         floor: u.y,
         strength: clamp((u.reveal - age) * 4, 0, 1),
       }))
     this.optics.render(
       this.scene,
       c,
-      me.dead || driving || scoped || thermal ? null : this.vm,
+      me.dead || driving || biking || scoped || thermal ? null : this.vm,
       this.vcam,
       settings,
       dt,

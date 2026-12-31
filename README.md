@@ -2,6 +2,17 @@
 
 A two-player WebGL territory-control game for desktop browsers. Frat Guys take on Sorority Girls in a five-versus-five match, and each commander leads four AI teammates. Practice mode gives the other command slot to the computer.
 
+## Campaign · Mission 01 · Defend Gorgas
+
+Open **Campaign** or [go straight to the mission](http://localhost:3000/#campaign) on the default server. You play alone as your selected character. Teammate settings apply to territory matches only. Choose your starting weapon, attachment and two three-item kits on the [briefing screen](previews/campaign.jpg). Select **Edit** on either kit to change its two throwables and trap. Your campaign choices and best wave count are saved separately in this browser.
+
+Protect the archive at **D** inside Gorgas through [15 waves](previews/defend-gorgas.jpg). Hold the **Main Hall** on floor 1 for waves 1–5, the **Reading Room** on floor 2 for waves 6–10 and **Special Collections** on floor 3 for waves 11–15. You automatically move to the new ring after waves 5 and 10. Your loadout, ammo, cooldowns and collected volumes carry over. The ring loses integrity while rival projections stand inside, even if you are there too. Capstone Radio gives on-screen updates and warnings. Runners, linemen, spotters, heavies and aces have distinct colors, weapons and movement. Joyrides bring a driver and a gunner on waves 4, 8, 12 and 15. The count includes incoming reinforcements.
+
+- **T** switches between Keeper and Surge on foot. Both recharge while stowed. A shared item keeps its cooldown across both kits. Use **B** for ammo and **L** to refit the active kit at D.
+- **M** opens the Gorgas floor map and mission progress. Red dots show projections. Gold stars mark collectible volumes on your current floor. Walk over each on its floor to recover it and repair up to 10% of the archive. There are two on floor 1, two on floor 2 and one on floor 3.
+- **N** starts the next wave early. Clearing a wave repairs 6% of the archive. Waves 5 and 10 give a longer break, a 25% repair and one extra return instead.
+- **D** queues a return at the active indoor ring after you go down. You start with two returns. The mission ends if the archive reaches zero or you go down with no returns left. **P** pauses the simulation. **Retry mission** starts over with the same setup.
+
 ## Explore Tuscaloosa
 
 Choose **Walk the Quad** for a single-player golden hour walk on the full-scale map. Read the [controls and map notes](QUAD.md) or see in-game views of [Denny Chimes](previews/quad-chimes.jpg), [Gorgas Library](previews/quad-library.jpg), [its rooms](previews/library-inside.jpg) and the [sunset](previews/quad-light.jpg).
@@ -11,6 +22,7 @@ Choose **Walk the Quad** for a single-player golden hour walk on the full-scale 
 Use Node.js 22 or newer. On a fresh checkout, run `npm ci` once. Run `npm start` from this folder and open [the game](http://localhost:3000) in a desktop browser with WebGL 2 and graphics acceleration enabled.
 
 - Select **Practice vs AI** to play immediately.
+- Select **Campaign** to defend Gorgas solo.
 - Select **Host match** for two players. Share the lobby link with the second player on the same network. The link fills in the room code. They select **Join match** to begin.
 - Alternatively, the second player can open the host's network address printed by the server, select **Join match**, and type the code. Both players must use the same server. A second computer's localhost address points to that computer.
 - If a commander disconnects, AI takes over. Rejoin with the same link while the match is live. Select **Rematch** after the results screen to play again.
@@ -63,7 +75,7 @@ Pick one attachment. It works with all three weapons.
 | Marker     | Each hit marks the opponent for your team for five seconds, as a scan does                                                                                                                                       |
 | Explosive  | Rounds burst where they land. A body hit deals 32 instead of 28 with the rifle, 41 instead of 36 with the pistol and 98 instead of 87 with the sniper. Opponents within 2.2 m take a few points of splash damage |
 
-Knockback does not move Joyride riders or anyone under spawn protection. Walls, barriers and shield bubbles stop the splash from explosive rounds. AI teammates hit for less, so their knockback and splash are weaker too.
+Knockback does not move anyone in a Joyride or on a Veo, or under spawn protection. Walls, barriers and shield bubbles stop the splash from explosive rounds. AI teammates hit for less, so their knockback and splash are weaker too.
 
 A bubble blocks shots in both directions. A barrier blocks movement and shots. Place it on a level surface away from terminals. Deploying a trap replaces your previous trap. Shockwaves can also launch you.
 
@@ -99,6 +111,19 @@ The panel above your ammo shows who is in each seat and how much damage the cart
 
 Teammates never damage a cart their own side is using. An empty cart belongs to nobody, so either team can take it or destroy it. AI opponents fire at riders but do not use carts themselves.
 
+## Ride a Veo
+
+Fourteen [Veo bikes](previews/veo.jpg) are parked around campus and shown in teal on the map, with two near each team's start. Press **E** beside one to hop on and again to hop off. A Veo carries one person, who steers and shoots at the same time.
+
+- Steer with **W A S D** and brake with **Space**. The mouse looks and aims in any direction while you ride. If you leave it alone for a moment, the view swings back behind the bike.
+- Shots go to whatever the crosshair rests on. Hold right-click to aim or look through the sniper scope. A red × means something beside you is blocking the shot.
+- You can reload and swap weapons as you ride. Gadgets stay stowed until you hop off.
+- A Veo tops out at 94 km/h, a little slower than a Joyride. It pulls away faster, turns tighter and fits through narrower gaps.
+- Nothing shields you. The bike only absorbs 15% of the damage when you are shot. AI opponents miss more often the faster you go.
+- Hitting an opponent at more than 32 km/h hurts them about half as much as a Joyride does.
+
+A Veo starts with 200 health. At a quarter health it catches fire and explodes within three seconds. The blast reaches five metres. A new bike appears where the old one was first parked after 20 seconds. AI players do not ride Veos.
+
 ## Fight inside Gorgas Library
 
 [Gorgas Library](previews/library-inside.jpg) is open on every floor. The front steps lead to floor 2 and the street doors to floor 1. Four stairwells run from the basement to floor 3. The minimap shows the floor you are on. While you are inside, map orders within the building send teammates to your floor.
@@ -116,6 +141,31 @@ Everyone drops their loaded and reserve ammunition on death. Walk over a gold am
 
 Press **L** at a friendly terminal to change your own equipment and select **Apply loadout**. The match continues while you edit. Refitting preserves your ammo and cooldowns. Health starts recovering after six seconds without damage.
 
+## Xbox controller on Mac
+
+Turn on your controller. For first-time pairing, hold the Pair button until the Xbox light flashes, then select the controller in **System Settings → Bluetooth**. See [Apple’s Xbox pairing guide](https://support.apple.com/en-us/111101) for compatible models.
+
+Open the game in a focused browser tab on **localhost** or **HTTPS**. Press a controller button to wake it, then open **Xbox controller** at the bottom of the home screen to test both sticks and buttons. Browsers can restrict [gamepad access](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/getGamepads) on plain HTTP network addresses. Each player connects a controller to their own device. Keyboard and mouse stay available. For sound, click the page once if the browser blocks audio.
+
+| Xbox input | Action |
+| --- | --- |
+| Left stick / right stick | Move / look. Click the left stick while moving forward to sprint. Click the right stick to deploy a trap. |
+| LT / RT | Aim / fire |
+| A / B | Jump / hold to crouch |
+| X / Y | Tap to reload / cycle weapons |
+| Hold X | Capture for 8 seconds, resupply at a friendly terminal or enter and exit a vehicle |
+| LB / RB | Hold to line up either throwable and release to throw. LT cancels. |
+| D-pad left / down | Refit at a friendly terminal / regroup squad |
+| D-pad right / up | Switch campaign kit / start wave early |
+| View / Menu | Tap View for the map, hold for scores. Menu opens the match menu. |
+| Joyride | RT accelerates, LT reverses, left stick steers, A brakes. D-pad right switches seats. |
+| Veo | Left stick rides and steers, right stick looks, LT and RT aim and fire, A brakes. |
+| Squad map | Choose a teammate and order with the D-pad and A. Move the cursor with the right stick. A places an order, Y queues a stop. |
+| Menus and respawns | D-pad or left stick to navigate, A to select, B to go back. LB and RB change home tabs. |
+| Walk the Quad | Sticks to move and look, View for map, Menu for settings, X to take a photo and Y to hide the display. |
+
+**Settings** saves the controller look speed, aiming multiplier, dead zone and vertical inversion separately from mouse sensitivity. Increase the dead zone if the view moves while the sticks are centered. Disconnecting the controller during controller play pauses a solo game. In multiplayer, the match continues and you can switch to keyboard and mouse.
+
 ## Controls
 
 | Control                       | Action                                                                      |
@@ -130,8 +180,8 @@ Press **L** at a friendly terminal to change your own equipment and select **App
 | A–E while down                | Choose a friendly terminal to respawn                                       |
 | Hold E                        | Capture at a terminal for 8 seconds                                         |
 | B / L                         | Collect ammo / edit commander equipment at a friendly terminal              |
-| E                             | Get in or out of a nearby Joyride away from the terminal                    |
-| W S, A D, Space while driving | Accelerate and reverse, steer, brake                                        |
+| E                             | Get in or out of a nearby Joyride, or on or off a Veo, away from terminals  |
+| W S, A D, Space while driving | Accelerate and reverse, steer, brake. On a Veo you can also shoot.          |
 | X in a Joyride                | Move to the next seat                                                       |
 | M / G                         | Command map / regroup all four teammates or call them aboard                |
 | Tab                           | Hold to see the scoreboard                                                  |
@@ -141,7 +191,7 @@ Press **L** at a friendly terminal to change your own equipment and select **App
 
 The [loadout bar](previews/loadout-bar.png) shows loaded rounds and selection keys for all three weapons. The raised slot marks the active weapon. Gadget icons dim and show seconds left as they recharge. The right meter tracks the active magazine or reload progress.
 
-See the [Joyride](previews/joyride.png), [lounge](previews/lounge.png), [stadium](previews/stadium.png), [shield bubble](previews/checkpoint.png), [loadout](previews/loadout.png) and [teammates](previews/teammates.png). These older screenshots show the previous arena. The [earlier golden-hour preview](previews/golden-hour.mp4) uses scripted camera movement and predates the interiors and terminal update. Compare the same view of the Quad [before](previews/quad-before.png) and [after](previews/quad-golden-hour.png) the lighting and modeling update.
+See the [Joyride](previews/joyride.png), [Veo](previews/veo.jpg), [lounge](previews/lounge.png), [stadium](previews/stadium.png), [shield bubble](previews/checkpoint.png), [loadout](previews/loadout.png) and [teammates](previews/teammates.png). These older screenshots show the previous arena. The [earlier golden-hour preview](previews/golden-hour.mp4) uses scripted camera movement and predates the interiors and terminal update. Compare the same view of the Quad [before](previews/quad-before.png) and [after](previews/quad-golden-hour.png) the lighting and modeling update.
 
 Open **Settings** with the gear on the title screen or from the match menu. Changes are saved in this browser.
 
@@ -152,7 +202,7 @@ Open **Settings** with the gear on the title screen or from the match menu. Chan
 
 ## The arena
 
-Combat uses the same full-scale landscape as [Walk the Quad](QUAD.md). Both read the mapped roads, paths, building outlines and trees in `public/quad.json`. The game places five terminals and six four-seat [Joyrides](previews/quad-joyride.jpg) in that landscape. The two teams start within boarding distance of a parked cart. Pedestrians only appear in the walking tour.
+Combat uses the same full-scale landscape as [Walk the Quad](QUAD.md). Both read the mapped roads, paths, building outlines and trees in `public/quad.json`. The game places five terminals, six four-seat [Joyrides](previews/quad-joyride.jpg) and 14 [Veo bikes](previews/veo.jpg) in that landscape. The two teams start within boarding distance of a parked cart, with two bikes nearby. Pedestrians only appear in the walking tour.
 
 Press **M** to see the tactical map. The gold stair marks identify 136 buildings with fictional two-storey play spaces. Walk through the signed entrance and take the stairs to reach the upper gallery. The minimap zooms and follows your floor. Floor slabs block shots and separate pickups and equipment. Squad members can follow orders up and down the stairs. Of the landmark buildings, only [Gorgas Library](#fight-inside-gorgas-library) is open throughout. The others keep the tour’s limited access.
 
@@ -165,11 +215,12 @@ The current map supersedes the compressed layout from the original KMZ and text 
 - `game.js` and `equipment.js` run the match and equipment logic. `navigation.js` handles squad and vehicle routing.
 - `public/ballistics.js` sets how recoil, aim, falling rounds and thrown gadgets behave. The server and the client share it, so the crosshair and the throwing line match what happens. `public/arc.js` draws the line and the ring.
 - `public/arena.js` and `public/world.js` provide shared collision geometry and movement. `public/landscape.js` builds the environment in both modes. The walking tour alone imports `crowd.js`. The simulation uses the precomputed static scenery in `props.json`.
-- `public/lofts.js` fits rooms to mapped shells and supplies the same oriented boxes to navigation, collision, the tactical map and `loft-art.js`. `public/cart.js` and `public/fleet.js` model and animate the Joyrides.
+- `public/lofts.js` fits rooms to mapped shells and supplies the same oriented boxes to navigation, collision, the tactical map and `loft-art.js`. `public/cart.js` and `public/veo.js` model the Joyrides and Veos from the parts in `public/bodywork.js`, and `public/fleet.js` animates both. Their speed, health and size are in `public/rules.js`.
+- `public/chase.js` hangs the camera behind a Veo rider and finds the point under the crosshair. The client sends that point to the server, which turns the rider toward it.
 - `public/gorgas.js` is the plan of Gorgas Library, with its walls, stairs, windows, lamps and furniture. The simulation, the maps and the renderer all read it. `gorgas-rooms.js` and `gorgas-shell.js` build the inside and the outside, `gorgas-finishes.js` holds the materials and `gorgas-glass.js` the panes and their pieces. `gorgas-light.js` works out how much light reaches each spot, and does so again when a lamp is shot out. `gorgas-art.js` ties these together. `stroll.js` gives the walking tour the same collision in there.
 - `public/materials.js` layers large-scale weathering over tiled PBR textures. A low directional light lines up with the HDR sky. A cached 4096 × 2048 shadow map handles fixed objects and a separate 2048 × 2048 map follows nearby moving objects.
 - `public/camera.js` traces 12, 26 or 40 samples per fog pixel through the sun shadows at half width and height. The final pass combines the scene, depth-aware camera blur, contact shadows, bloom, the weapon layer, a warm color grade and ACES tone mapping.
-- `public/characters.js` loads the four characters from `public/assets/characters` and moves them with a nine-joint skeleton. Each file holds separate arms for rifles, pistols and the steering wheel, and a lighter version of the whole person for distance and shadows. One shader colors every skin tone. `public/stage.js` draws the menu turntable and portraits.
+- `public/characters.js` loads the four characters from `public/assets/characters` and moves them with a nine-joint skeleton. Each file holds separate arms for rifles, pistols, the steering wheel and a Veo's handlebar, and a lighter version of the whole person for distance and shadows. One shader colors every skin tone. `public/stage.js` draws the menu turntable and portraits.
 - `public/xray.js` redraws marked opponents against the finished depth buffer to find the parts that are covered. The final pass in `camera.js` paints those parts red. It adds no work while nobody is marked.
 - `public/particles.js` uses instanced GPU particles for sparks, dust, muzzle flashes, smoke, gas and explosive bursts. Flash grenades, triggered traps and explosive rounds produce the bursts. Damage and hit detection are still controlled by the simulation. `public/render.js` animates the scene and integrates these effects.
 - `public/app.js`, `map.js`, and `audio.js` handle controls, UI, squad orders and synthesized effects. [ART.md](ART.md) explains where the menu pictures come from.

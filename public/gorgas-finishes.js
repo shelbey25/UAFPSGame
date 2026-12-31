@@ -79,14 +79,14 @@ const rects = footprints.flat(),
       return o.along === 'u' ? [o.at, o.w / 2, mid, 0.1, o.level] : [mid, 0.1, o.at, o.w / 2, o.level]
     })
 export const insideChunk = `
-  float within(vec3 p){
+  float within(vec3 p,float pad){
     if(abs(p.x)>40.||p.z<-27.||p.z>22.||p.y<${n(levels[0].y - 0.2)}||p.y>${n(roof)})return 0.;
     const vec4 rects[${rects.length}]=vec4[](${rects.map(vec).join()});
     int k=int(storeyOf(p.y)), a=k==0?0:k==1?${first[1]}:k==2?${first[2]}:${first[3]}, b=k==0?${first[1]}:k==1?${first[2]}:k==2?${first[3]}:${rects.length};
     float room=0.;
     for(int i=a;i<b;i++){
       vec4 r=rects[i];
-      room=max(room,step(r.x-.02,p.x)*step(p.x,r.y+.02)*step(r.z-.02,p.z)*step(p.z,r.w+.02));
+      room=max(room,step(r.x-pad,p.x)*step(p.x,r.y+pad)*step(r.z-pad,p.z)*step(p.z,r.w+pad));
     }
     if(room<.5)return 0.;
     const vec4 ways[${ways.length}]=vec4[](${ways.map((w) => vec(w.slice(0, 4))).join()});
@@ -98,6 +98,7 @@ export const insideChunk = `
     }
     return room;
   }
+  float within(vec3 p){ return within(p,.02); }
 `
 
 // ---- Ground maps: soft shade under walls and furniture, what stands in the way of reflections, and the lamps

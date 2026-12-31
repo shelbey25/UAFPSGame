@@ -21,7 +21,7 @@ export function buildCampus(scene, renderer) {
     iron = 0x313542,
     b = new Batch()
   const signCache = new Map()
-  function sign(text, x, y, z, w, h, rot = 0, bg = '#7c1228') {
+  function sign(parent, text, x, y, z, w, h, rot = 0, bg = '#7c1228') {
     const key = text + bg
     if (!signCache.has(key)) {
       const t = texture(1024, 128, (g, W, H) => {
@@ -52,9 +52,11 @@ export function buildCampus(scene, renderer) {
     const m = new T.Mesh(new T.PlaneGeometry(w, h), signCache.get(key))
     m.position.set(x, y, z)
     m.rotation.y = rot
-    scene.add(m)
+    parent.add(m)
   }
   const flags = zones.map(({ x, z, id }) => {
+    const marker = new T.Group()
+    scene.add(marker)
     const m = new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide })
     const ring = new T.Mesh(new T.RingGeometry(REACH - 0.12, REACH, 80), m)
     const unit = new Batch(true)
@@ -69,7 +71,17 @@ export function buildCampus(scene, renderer) {
         unit.box(x + i * 0.157, 0.83, z + side * 0.39, 0.125, 0.038, 0.1, i === 0 ? 0xdf2946 : cream, 'iron')
       for (let j = 0; j < 4; j++)
         unit.box(x + side * 0.564, 1.02 + j * 0.09, z, 0.024, 0.034, 0.323, 0xbdb5a0, 'iron')
-      sign(id + '  /  LINK', x, 1.38, z + side * 0.405, 0.89, 0.24, side === 1 ? 0 : Math.PI, '#101923')
+      sign(
+        marker,
+        id + '  /  LINK',
+        x,
+        1.38,
+        z + side * 0.405,
+        0.89,
+        0.24,
+        side === 1 ? 0 : Math.PI,
+        '#101923',
+      )
     }
     unit.build(scene, mat, false)
     for (const side of [-1, 1]) {
@@ -83,12 +95,12 @@ export function buildCampus(scene, renderer) {
 
     ring.rotation.x = -Math.PI / 2
     ring.position.set(x, 0.086, z)
-    scene.add(ring)
+    marker.add(ring)
     const pole = new T.Mesh(new T.CylinderGeometry(0.052, 0.082, 5), mat.plain.clone())
     pole.material.vertexColors = false
     pole.material.color.set(iron)
     pole.position.set(x, 2.5, z)
-    scene.add(pole)
+    marker.add(pole)
     const cloth = texture(512, 320, (g, w, h) => {
       g.fillStyle = '#fff'
       g.fillRect(0, 0, w, h)
@@ -130,10 +142,11 @@ export function buildCampus(scene, renderer) {
         )
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= sampledDiffuseColor.rgb;')
     }
+    flag.name = id
     flag.rotation.y = -0.89
     flag.position.set(x + 1.15 * Math.cos(0.89), 4.25, z + 1.15 * Math.sin(0.89))
-    scene.add(flag)
-    return { m, flag }
+    marker.add(flag)
+    return { m, flag, marker }
   })
   b.build(scene, mat, false)
   return { ...lighting, flags, roomLights, breeze, gorgas }

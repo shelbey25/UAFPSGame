@@ -59,9 +59,9 @@ test('unknown characters and skin tones fall back to the defaults', () => {
   assert.deepEqual(roster({ 0: { style: 5 } }).map(worn), defaultSquad.map(worn))
 })
 
-test('every character ships complete for each weapon, distance and the steering wheel', async () => {
+test('every character ships complete for each weapon, distance, the steering wheel and a Veo', async () => {
   await codec.ready
-  const holds = ['rifle', 'pistol', 'wheel']
+  const holds = ['rifle', 'pistol', 'wheel', 'bars']
   for (const { file } of cast) {
     const path = new URL(`../public/assets/characters/${file}`, import.meta.url).pathname,
       data = new Uint8Array(readFileSync(path + '.bin')),
@@ -74,6 +74,15 @@ test('every character ships complete for each weapon, distance and the steering 
       Object.keys(head.meshes).sort(),
       ['core', ...holds, ...holds.map((h) => h + 'Far'), 'rifleArms', 'pistolArms'].sort(),
     )
+    // On a Veo the arms follow the bars, so they need their own joints, and a grip for the weapon.
+    for (const side of 'LR') {
+      assert.deepEqual(
+        head.arms[side].map((joint) => joint.length),
+        [3, 3, 3],
+      )
+      assert.equal(head.hands[side].length, 3)
+    }
+    assert.deepEqual([head.grip.at.length, head.grip.turn.length], [3, 9])
     for (const [name, { count, pos, rest, index }] of Object.entries(head.meshes)) {
       const place = new Uint8Array(count * 8),
         extra = new Uint8Array(count * 24),

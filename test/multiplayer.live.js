@@ -97,6 +97,33 @@ try {
   assert.match((await receive(c, 'error')).message, /unavailable/)
   send(a, 'pause', { value: false })
   await receive(a, 'state')
+  // A campaign is its own private simulation. The other side is reserved for the wave director.
+  send(a, 'leave')
+  send(a, 'campaign', { kit: { side: 1, campaign: { active: 1, weapon: 1 } } })
+  const mission = await receive(a, 'start')
+  assert.equal(mission.team, 1)
+  assert(mission.solo)
+  const briefing = await receive(a, 'state')
+  assert.equal(briefing.mission.stage, 'ready')
+  assert.equal(briefing.zones[0].floor, 1)
+  assert.equal(briefing.terminal, 'D')
+  assert.deepEqual(briefing.me.gear, [2, 9, 13])
+  assert.equal(briefing.units[1].weapon, 1)
+  assert.deepEqual(
+    briefing.units.filter((u) => u.team === 1).map((u) => u.id),
+    [1],
+  )
+  assert.deepEqual(briefing.orders, [])
+  send(a, 'order', { group: 4, mode: 'follow' })
+  send(c, 'join', { code: mission.code })
+  assert.match((await receive(c, 'error')).message, /unavailable/)
+  send(a, 'switch')
+  send(a, 'next')
+  const first = await receive(a, 'state', (s) => s.mission.wave === 1)
+  assert.equal(first.mission.remaining, 3)
+  assert.deepEqual(first.orders, [])
+  assert.equal(first.units.filter((u) => u.team === 1).length, 1)
+  assert.deepEqual(first.me.gear, [4, 6, 12])
   // A host who picks a Sorority Girl leads that side, and whoever joins gets the other one.
   send(a, 'leave')
   send(a, 'create', { kit: { side: 1 } })
@@ -108,9 +135,7 @@ try {
     (await swapped).map((p) => p.team),
     [1, 0],
   )
-  console.log(
-    'Passed room capacity, loadouts, looks, side choice, private squad orders, synchronized movement, reconnect, and practice isolation.',
-  )
+  console.log('Passed multiplayer, practice isolation, campaign isolation, first wave and kit swap.')
 } finally {
   for (const s of sockets) s.close()
 }

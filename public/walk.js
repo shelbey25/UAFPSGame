@@ -1,3 +1,5 @@
+import { Controller, lookDelta, padDefaults } from './gamepad.js'
+import { PadMenu } from './pad-ui.js'
 import { volume, outdoorSound } from './audio.js'
 import { stopsFor } from './walking-plan.js'
 import { at } from './district.js'
@@ -31,6 +33,20 @@ function save() {
     localStorage.quadCamera = JSON.stringify(prefs)
   } catch {}
 }
+const controller = new Controller(),
+  padMenu = new PadMenu()
+const padSettings = { ...padDefaults }
+try {
+  Object.assign(padSettings, JSON.parse(localStorage.cfSettings || '{}'))
+} catch {}
+let gamepad = false,
+  sprint = false
+function keyboardMode() {
+  gamepad = false
+  padMenu.clear()
+}
+document.addEventListener('pointerdown', keyboardMode, true)
+document.addEventListener('keydown', keyboardMode, true)
 let tour,
   ambient,
   active = false,
@@ -58,7 +74,7 @@ function quiet() {
   keys.clear()
   grab = stick = null
   side = forward = 0
-  run = false
+  run = sprint = false
   $('pad').firstElementChild.style.transform = ''
 }
 function grabMouse() {
@@ -76,11 +92,13 @@ function start() {
   sound()
   quiet()
   last = performance.now()
-  grabMouse()
+  if (!gamepad) grabMouse()
   hint(
-    small
-      ? 'Drag to look around. Use the thumb pad to walk.'
-      : 'WASD to walk   ·   Shift to run   ·   M for map   ·   Tab for menu',
+    gamepad
+      ? 'Sticks to walk and look · Click LS to run · View for map · Menu for settings'
+      : small
+        ? 'Drag to look around. Use the thumb pad to walk.'
+        : 'WASD to walk   ·   Shift to run   ·   M for map   ·   Tab for menu',
   )
 }
 function tab(map) {
@@ -304,6 +322,7 @@ $('run').onpointerdown = (e) => {
 }
 $('run').onlostpointercapture = () => (run = false)
 window.onblur = () => {
+  controller.clear()
   if (active) menu(false)
 }
 window.onkeydown = (e) => {
@@ -332,18 +351,40 @@ window.onkeyup = (e) => keys.delete(e.code)
 const down = (k) => +keys.has(k)
 function frame(now) {
   requestAnimationFrame(frame)
+  const sample = controller.poll(now, active ? 'tour' : panel.open ? 'panel' : 'cover', padSettings)
+  if (sample.changed && !sample.held && gamepad) {
+    keyboardMode()
+    if (active) menu(false)
+  }
+  if (sample.held && document.hasFocus()) {
+    if (sample.active || sample.changed) gamepad = true
+    const { press } = sample
+    if (!active) {
+      if (!gamepad) return
+      if (panel.open && (press.b || press.view || press.menu)) return start()
+      if (panel.open && (press.lb || press.rb)) return tab(press.lb)
+      padMenu.move(panel.open ? panel : $('cover'), sample, panel.open ? '#resume' : '#enter')
+      return
+    }
+    if (press.view || press.menu) return menu(press.view)
+    if (press.y) $('overlay').hidden = !$('overlay').hidden
+    if (press.x) photo = true
+    if (press.ls) sprint = !sprint
+    if (sample.y >= -0.12 || sample.held.b) sprint = false
+  }
   if (!active) return
   const dt = Math.max(0, Math.min(0.1, (now - last) * 0.001))
+  if (sample.held) turn(...lookDelta(sample, dt, padSettings))
   last = now
   turn(
     (down('ArrowRight') - down('ArrowLeft')) * dt * 1.58,
     (down('ArrowDown') - down('ArrowUp')) * dt * 1.24,
   )
   const input = {
-    s: side + down('KeyD') - down('KeyA'),
-    f: forward + down('KeyW') - down('KeyS'),
-    run: run || down('ShiftLeft') || down('ShiftRight'),
-    crouch: down('KeyC') || down('KeyX'),
+    s: (sample.x || 0) + side + down('KeyD') - down('KeyA'),
+    f: forward - (sample.y || 0) + down('KeyW') - down('KeyS'),
+    run: sprint || run || down('ShiftLeft') || down('ShiftRight'),
+    crouch: sample.held?.b || down('KeyC') || down('KeyX'),
   }
   tour.draw(input, prefs, dt, ambient)
   if (now > appeared) {

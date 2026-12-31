@@ -350,7 +350,8 @@ export class Particles {
       this.dust.put(p, t, v, life, [0.8, 0.86, 1], 0.55, 2, size, 0, random())
     }
   }
-  emit(p, kind, t) {
+  // `carry` is the speed of the vehicle it happens on, so a flash stays with the muzzle.
+  emit(p, kind, t, carry = STILL) {
     const burst = kind === 'blast',
       impact = kind === 'hit',
       flash = kind === 'muzzle'
@@ -362,7 +363,9 @@ export class Particles {
       }
     if (burst) this.flare(p, 112, 11, 11)
     for (let i = 0; i < (burst ? 76 : impact ? 10 : 3); i++) {
-      const v = velocity().multiplyScalar((burst ? 18 : impact ? 8 : 3) * (0.28 + random()))
+      const v = velocity()
+        .multiplyScalar((burst ? 18 : impact ? 8 : 3) * (0.28 + random()))
+        .add(carry)
       this.fire.put(
         p,
         t,
@@ -380,7 +383,9 @@ export class Particles {
       this.fire.put(
         p,
         t,
-        velocity().multiplyScalar(burst ? 7 : 0.8),
+        velocity()
+          .multiplyScalar(burst ? 7 : 0.8)
+          .add(carry),
         burst ? 0.24 + random() * 0.32 : 0.096,
         [10, 6, 2.1],
         1,
@@ -394,7 +399,9 @@ export class Particles {
       this.dust.put(
         p,
         t,
-        velocity().multiplyScalar(burst ? 9 : 1.6),
+        velocity()
+          .multiplyScalar(burst ? 9 : 1.6)
+          .addScaledVector(carry, 0.3),
         burst ? 1.4 + random() * 0.76 : 0.43 + random() * 0.35,
         burst ? [0.23, 0.195, 0.162] : [0.52, 0.45, 0.39],
         burst ? 0.65 : flash ? 0.19 : 0.5,

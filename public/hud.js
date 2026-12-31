@@ -1,6 +1,7 @@
+import { utilityKeys } from './gamepad.js'
 import { icon, weaponIcon } from './icons.js'
-import { callsigns, cast, gadget, joyride, canDeploy, HOLD, REDEPLOY } from './rules.js'
-import { kits, mods, teams, zones, minX, minZ, X, Z } from './world.js'
+import { callsigns, cast, gadget, canDeploy, HOLD, REDEPLOY } from './rules.js'
+import { kits, mods, teams, zones, minX, minZ, X, Z, rideOf, onVeo, atWheel, plate } from './world.js'
 import { mapDraw } from './map.js'
 
 const get = (id) => document.getElementById(id)
@@ -29,32 +30,32 @@ const paths = [
   'M6 9l5 6 2-8 5 8m4 0 5-8 2 8 5-6 M4 10c0 22 32 22 32 0 M20 20v13 M6 33h28 M12 27l-2 6m18-6 2 6',
   'M7 29h26l-4-6v-8a9 9 0 0 0-18 0v8z M16 33q4 6 8 0 M6 7Q1 12 4 19 M34 7q5 5 2 12 M20 12v6m0 4v1',
 ]
-function graphic(id) {
+export function graphic(id) {
   return `<svg class="itemArt" aria-hidden="true" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[id]}"/></svg>`
 }
 const meter = (element, fraction) => element.style.setProperty('--fill', Math.min(1, Math.max(0, fraction)))
 let signature = ''
-function buildBar(me, info) {
+function buildBar(me, info, pad) {
   const slots = kits.map(
     (k, i) => `<div class="slot weapon" data-gun="${i}">
-      <kbd>${i + 1}</kbd><b></b>${weaponIcon(i)}<small>${k.name}</small><i></i></div>`,
+      <kbd>${pad ? 'Y' : i + 1}</kbd><b></b>${weaponIcon(i)}<small>${k.name}</small><i></i></div>`,
   )
   const gear = info.gear.map(
     (id, i) => `<div class="slot utility" style="--ink:${gadget[id].color}" data-item="${id}">
-      <kbd>${'QFZ'[i]}</kbd><b></b>${graphic(id)}<small>${gadget[id].name}</small><i></i></div>`,
+      <kbd>${pad ? utilityKeys[i] : 'QFZ'[i]}</kbd><b></b>${graphic(id)}<small>${gadget[id].name}</small><i></i></div>`,
   )
   get('equipment').innerHTML = slots.join('') + gear.join('')
   get('vitals').innerHTML =
     `<small><i></i>${cast[me.team * 2 + me.style].name}</small><div><b>+</b><strong></strong><em> / 100</em></div><aside></aside>`
   get('ammo').innerHTML = `<small></small><div><strong></strong><em></em></div><aside></aside>`
 }
-export function hudBar(me, info, toss) {
-  const key = [me.team, me.style, ...info.gear].join('/')
+export function hudBar(me, info, toss, pad) {
+  const key = [me.team, me.style, pad, ...info.gear].join('/')
   if (key !== signature) {
-    buildBar(me, info)
+    buildBar(me, info, pad)
     signature = key
   }
-  const driving = me.seat === 0
+  const driving = atWheel(me)
   const bar = get('belt'),
     kit = get('equipment'),
     hp = get('vitals'),
@@ -71,10 +72,12 @@ export function hudBar(me, info, toss) {
   text(
     ammo.querySelector('small'),
     driving
-      ? 'Joyride · Space to brake'
+      ? pad
+        ? 'Joyride · A to brake'
+        : 'Joyride · Space to brake'
       : info.reload
         ? 'Reloading'
-        : kits[w].name + '  /  ' + mods[info.mod] + '  ·  Hold V to aim',
+        : kits[w].name + '  /  ' + mods[info.mod] + (pad ? '  ·  Hold LT to aim' : '  ·  Hold V to aim'),
   )
   ammo.classList.toggle('low', !driving && !info.reload && loaded <= kits[w].mag * 0.2)
   meter(ammo, driving ? me.speed / 29 : info.reload ? 1 - info.reload / info.total : loaded / kits[w].mag)
@@ -98,7 +101,7 @@ export function hudBar(me, info, toss) {
   }
 }
 
-// Joyride seen from above, nose up, with one marker per seat.
+// The vehicle you are riding: a Joyride seen from above, nose up, with one marker per seat, or a Veo from the side.
 const cart = get('cart')
 const spots = [
   [20, 43],
@@ -106,33 +109,49 @@ const spots = [
   [21, 69],
   [39, 95],
 ]
-cart.innerHTML = `<svg viewBox="0 0 60 122" aria-hidden="true">
+cart.innerHTML = `<svg class="four" viewBox="0 0 60 122" aria-hidden="true">
     <path class="tires" d="M6 17h7v17H6z M47 17h7v17h-7z M6 86h7v17H6z M47 86h7v17h-7z"/>
     <path class="shell" d="M17 9q13-7 26 0l5 13v84q0 8-8 8H20q-8 0-8-8V22z"/>
     <path class="lines" d="M14 30q16-7 32 0 M15 56h30 M15 82h30 M15 108h30"/>
     ${spots.map(([x, y]) => `<g transform="translate(${x} ${y})"><circle r="7.6"/><text y="3.4"></text></g>`).join('')}
   </svg>
+  <svg class="two" viewBox="0 0 104 72" aria-hidden="true">
+    <path class="lines" d="M31 23q-15 2-21 18 M80 34l-13-1 M67 8l-9 3"/>
+    <path class="wheels" d="M22 41a13 13 0 1 0 .1 0z M83 41a13 13 0 1 0 .1 0z"/>
+    <path class="shell" d="M28 52l5-24h8l2 20h9q8 0 11-9l7-21 5-10h4l3 5-5 14-8 24q-4 11-15 11H24q-5 0-5-4t5-5z"/>
+    <path class="shell" d="M22 18q1-5 8-4l17 2q4 1 3 4t-5 3l-19 1q-5-1-4-6z M77 15h22l-3 15H80z"/>
+    <path class="lines" d="M79 34l4 19"/>
+  </svg>
   <div><small></small><strong></strong><aside></aside><p></p></div>`
 const marks = [...cart.querySelectorAll('g')],
   hint = (key, label) => `<span><kbd>${key}</kbd> ${label}</span>`
 let hints = ''
-export function cartPanel(s, team) {
+export function cartPanel(s, team, pad) {
   const me = s.units[team],
     c = s.cars[me.car]
   cart.hidden = !c
   if (!c) return
+  const { hp, burn } = rideOf(c.id),
+    bike = onVeo(me),
+    left = Math.ceil((100 * c.hp) / hp) + '%'
   cart.style.setProperty('--team', colors[team])
-  cart.classList.toggle('low', c.hp <= joyride.burn)
-  meter(cart, c.hp / joyride.hp)
-  text(cart.querySelector('small'), 'Joyride ' + joyride.numbers[c.id])
-  text(cart.querySelector('strong'), Math.ceil((100 * c.hp) / joyride.hp) + '%')
+  cart.classList.toggle('low', c.hp <= burn)
+  cart.classList.toggle('bike', bike)
+  meter(cart, c.hp / hp)
+  // The driver of a Joyride reads their speed where the ammo was. A Veo rider still needs both.
+  text(cart.querySelector('small'), plate(c.id) + (bike ? ' · ' + left : ''))
+  text(cart.querySelector('strong'), bike ? Math.round(me.speed * 3.6) + ' km/h' : left)
   marks.forEach((g, i) => {
     const u = s.units[c.seats[i]]
     g.setAttribute('class', !u ? '' : u.id === team ? 'you' : 'mate')
     text(g.lastChild, !u ? '' : u.id === team ? '★' : callsigns[u.slot][0])
   })
   const free = c.seats.includes(-1) && s.units.some((u) => u.team === team && u.car < 0 && !u.dead)
-  const next = hint('X', 'Switch seat') + hint('E', 'Hop out') + (free ? hint('G', 'Call squad') : '')
+  const next = bike
+    ? hint(pad ? 'A' : 'Space', 'Brake') + hint(pad ? 'Hold X' : 'E', 'Hop off')
+    : hint(pad ? '→' : 'X', 'Switch seat') +
+      hint(pad ? 'Hold X' : 'E', 'Hop out') +
+      (free ? hint(pad ? '↓' : 'G', 'Call squad') : '')
   if (next !== hints) cart.querySelector('p').innerHTML = hints = next
 }
 
@@ -152,7 +171,7 @@ const locations = zones.map((z, i) => {
 })
 let lastChoice = null,
   lost = null
-export function deployScreen(s, team) {
+export function deployScreen(s, team, pad) {
   const me = s.units[team],
     chosen = s.me.deploy
   if (panel.hidden) {
@@ -193,7 +212,8 @@ export function deployScreen(s, team) {
         ? 'Rivals are capturing every terminal you hold. You can return once a capture stops.'
         : chosen
           ? 'Select another terminal to change your destination.'
-          : news + 'Click a friendly terminal or press its letter key.',
+          : news +
+            (pad ? 'D-pad to choose · A to deploy' : 'Click a friendly terminal or press its letter key.'),
   )
   text(
     get('deployBonus'),

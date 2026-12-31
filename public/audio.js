@@ -27,14 +27,18 @@ export function volume(value) {
   if (ctx.state === 'suspended') ctx.resume()
   master.gain.value = value
 }
-export function motor(speed) {
+export function motor(speed, bike = false) {
   if (!ctx) return
   const now = ctx.currentTime,
-    pace = Math.abs(speed || 0)
-  engine.frequency.setTargetAtTime(41 + pace * 2.3, now, 0.08)
-  engineGain.gain.setTargetAtTime(speed === null ? 0 : 0.085, now, 0.04)
-  whine.frequency.setTargetAtTime(150 + pace * 27, now, 0.1)
-  whineGain.gain.setTargetAtTime(speed === null ? 0 : Math.min(0.017, pace * 0.0014), now, 0.06)
+    pace = Math.abs(speed || 0),
+    // A Veo has no putter, just the hum of its tires and a hub motor that sings higher as it speeds up.
+    [low, climb, putter, note, rise, song] = bike
+      ? [66, 3.4, Math.min(0.03, pace * 0.004), 240, 36, 0.024]
+      : [41, 2.3, 0.085, 150, 27, 0.017]
+  engine.frequency.setTargetAtTime(low + pace * climb, now, 0.08)
+  engineGain.gain.setTargetAtTime(speed === null ? 0 : putter, now, 0.04)
+  whine.frequency.setTargetAtTime(note + pace * rise, now, 0.1)
+  whineGain.gain.setTargetAtTime(speed === null ? 0 : Math.min(song, pace * song * 0.082), now, 0.06)
 }
 function play(hz, level, duration, delay = 0, noisy = false, pan = 0, tail = 0.7) {
   if (!ctx) return
@@ -68,6 +72,10 @@ export function sound(kind, level = 1, pan = 0) {
     play(490, 0.51 * level, 0.78 * k, 0.04, true, pan)
     play(5100, 0.14 * level, 0.095, 0.09, true, pan)
     play(3145, 0.018 * level, 0.11, 0.41, false, pan)
+  } else if (kind === 'radio') {
+    play(2300, 0.13, 0.24, 0, true)
+    play(1180, 0.078, 0.13, 0.04, false, 0, 1)
+    play(1740, 0.05, 0.12, 0.15, false, 0, 1)
   } else if (kind === 'hit') play(1090, 0.16, 0.083, 0, false, 0, 1.3)
   else if (kind === 'damage') play(340, 0.56, 0.43, 0, true)
   else if (kind === 'reload') for (let t of [0, 0.12, 0.77, 0.82, 1.15]) play(2900, 0.25, 0.115, t, true)
@@ -77,7 +85,16 @@ export function sound(kind, level = 1, pan = 0) {
     play(3470, 0.04 * level, 0.13, 0, false, pan, 0.93)
     play(1800, 0.14 * level, 0.05, 0, true, pan)
   } else if (kind === 'seat') for (const t of [0, 0.09]) play(520, 0.12, 0.09, t, true)
-  else if (kind === 'alarm') for (const t of [0, 0.13]) play(1180, 0.075, 0.085, t, false, 0, 1)
+  else if (kind === 'unlock') {
+    // The lock clunks open and the bike chirps hello.
+    play(900, 0.3, 0.06, 0, true)
+    play(210, 0.2, 0.09, 0, false, 0, 0.5)
+    for (const [t, hz] of [
+      [0.09, 1046],
+      [0.19, 1568],
+    ])
+      play(hz, 0.06, 0.16, t, false, 0, 1)
+  } else if (kind === 'alarm') for (const t of [0, 0.13]) play(1180, 0.075, 0.085, t, false, 0, 1)
   else if (kind === 'burst') {
     play(1700, 0.55 * level, 0.19, 0, true, pan)
     play(104, 0.6 * level, 0.23, 0, false, pan, 0.3)

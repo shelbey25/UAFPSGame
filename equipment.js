@@ -1,6 +1,17 @@
-import { free, distance, overlaps, move, rayWall, cartFits, clamp, ground, SMASH } from './public/world.js'
+import {
+  free,
+  distance,
+  overlaps,
+  move,
+  rayWall,
+  cartFits,
+  rideOf,
+  clamp,
+  ground,
+  SMASH,
+} from './public/world.js'
 import { gadget, barrierBox, fields, area, impact, KNOCKBACK, MARKER } from './public/rules.js'
-import { launch, glide, atHand } from './public/ballistics.js'
+import { launch, glide, atHand, shieldHit } from './public/ballistics.js'
 const dt = 1 / 30
 // All slots and cooldowns are authoritative. A swap can't transfer a used device into a fresh slot.
 export function deploy(g, p, id) {
@@ -42,7 +53,7 @@ function place(g, p, id) {
           (q.y || 0) + 2.2 > box.base &&
           overlaps(box, q.x, q.z, q.owner != null ? 3.3 : 0.52),
       ) ||
-      (box.base < 2.2 && g.cars.some((c) => !cartFits(c.x, c.z, c.yaw, [box])))
+      (box.base < 2.2 && g.cars.some((c) => !cartFits(c.x, c.z, c.yaw, [box], rideOf(c.id))))
     )
       return null
     for (let i = -2.1; i <= 2.1; i += 0.35) {
@@ -158,21 +169,6 @@ export function updateItems(g) {
   }
   g.walls = g.items.filter((s) => s.kind === 12).map(barrierBox)
 }
-export function shieldHit(items, x, y, z, dx, dy, dz, max) {
-  for (const s of items) {
-    if (s.kind !== 4 || !s.active) continue
-    const a = x - s.x,
-      b = y - s.y,
-      c = z - s.z
-    const proj = a * dx + b * dy + c * dz,
-      len = dx * dx + dy * dy + dz * dz
-    const disc = proj * proj - len * (a * a + b * b + c * c - fields[4] ** 2)
-    if (disc < 0 || !len) continue
-    const root = Math.sqrt(disc)
-    for (const t of [(-proj - root) / len, (-proj + root) / len]) if (t > 0 && t < max) max = t
-  }
-  return max
-}
 // What the shooter's attachment does to the opponent a round has just struck.
 // Returns whether it shoved them. Spawn protection and a seat in a cart both hold them steady.
 export function strike(p, u, dx, dz, power) {
@@ -192,7 +188,7 @@ export function burst(g, p, { x, y, z }, power, struck) {
     const ray = [x, y, z, u.x - x, clamp(y, u.y + 0.2, u.y + 1.6) - y, u.z - z],
       d = Math.hypot(...ray.slice(3))
     if (d >= impact.reach || g.trace(...ray, 1) < 1 || shieldHit(g.items, ...ray, 1) < 1) continue
-    const guard = u.car >= 0 ? 0.56 : 1
+    const guard = u.car >= 0 ? rideOf(u.car).guard : 1
     g.damage(u, Math.ceil(power * guard * (1 - d / impact.reach)), p, 'Explosive round')
   }
 }

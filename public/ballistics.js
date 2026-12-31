@@ -1,6 +1,7 @@
 // How rounds and throwables behave. The server plays the match by these rules, and the client draws the
 // crosshair, the recoil and the throwing arc from the same ones, so the screen always tells the truth.
 import { kits, rayWall, free, clamp, ground, pierce } from './world.js'
+import { fields } from './rules.js'
 
 const LASER = 0,
   STABILIZER = 2,
@@ -9,6 +10,23 @@ const LASER = 0,
 export function sweep(walls, x, y, z, dx, dy, dz, max, pad = 0) {
   const hit = rayWall(x, y, z, dx, dy, dz, max, pad)
   return walls.length ? rayWall(x, y, z, dx, dy, dz, hit, pad, walls) : hit
+}
+
+// Distance along a ray to the surface of a shield bubble, from either side.
+export function shieldHit(items, x, y, z, dx, dy, dz, max) {
+  for (const s of items) {
+    if (s.kind !== 4 || !s.active) continue
+    const a = x - s.x,
+      b = y - s.y,
+      c = z - s.z
+    const proj = a * dx + b * dy + c * dz,
+      len = dx * dx + dy * dy + dz * dz
+    const disc = proj * proj - len * (a * a + b * b + c * c - fields[4] ** 2)
+    if (disc < 0 || !len) continue
+    const root = Math.sqrt(disc)
+    for (const t of [(-proj - root) / len, (-proj + root) / len]) if (t > 0 && t < max) max = t
+  }
+  return max
 }
 
 // A shot pushes the view toward `climb` and `drift`, and `kick` and `veer` follow close behind. `spray` is how

@@ -12,6 +12,7 @@ export {
   zones,
   landmarks,
   carPads,
+  bikePads,
   indoors,
   overlaps,
   rayWall,
@@ -23,7 +24,8 @@ export {
   pierce,
   ground,
 } from './arena.js'
-import { rayWall } from './arena.js'
+import { rayWall, carPads, bikePads } from './arena.js'
+import { joyride, veo } from './rules.js'
 export { rng } from './random.js'
 export const LIMIT = 600,
   DURATION = 420,
@@ -180,8 +182,18 @@ export function stepFoot(p, input, dt, extra = []) {
   if (Math.abs(p.x - x) < 0.0001) p.vx = 0
   if (Math.abs(p.z - z) < 0.0001) p.vz = 0
 }
+// Every vehicle keeps its number for the whole match. The Joyrides come first, so the number says which kind it is.
+export const pads = [...carPads, ...bikePads]
+export const rideOf = (id) => (id >= carPads.length ? veo : joyride)
+export const onVeo = (p) => p.car >= 0 && rideOf(p.car) === veo
+// What a vehicle is called: its kind, and the number painted on it.
+export function plate(id) {
+  const { name, numbers } = rideOf(id)
+  return name + ' ' + numbers[id - (name === veo.name ? carPads.length : 0)]
+}
+// The driver of a Joyride needs both hands for the wheel, and looks wherever it is pointing.
+export const atWheel = (p) => p.seat === 0 && !onVeo(p)
 // In cart space X runs across the axle and Z runs ahead along the chassis.
-export const CART = { w: 0.82, l: 2.2 }
 export function cartSpace(c, p) {
   const a = Math.sin(c.yaw),
     b = Math.cos(c.yaw),
@@ -194,15 +206,9 @@ export function cartPoint(c, x, z) {
     b = Math.cos(c.yaw)
   return { x: c.x + b * x + a * z, z: c.z + a * x - b * z }
 }
-// Solid panels only. Shots pass through the open cabin between the seats and the roof.
-const hull = [
-  [-0.76, 0.76, -2.16, 2.16, 0.2, 0.78],
-  [-0.7, 0.7, 1.22, 2.12, 0.78, 1.08],
-  [-0.68, 0.68, 0.02, 0.16, 0.78, 1.2],
-  [-0.68, 0.68, -1, -0.86, 0.78, 1.2],
-  [-0.68, 0.68, -2.02, -1.88, 0.78, 1.2],
-  [-0.8, 0.8, -2.2, 1.3, 1.99, 2.11],
-].map(([l, r, t, b, base, h]) => ({ l, r, t, b, base, h }))
+const hulls = new Map(
+  [joyride, veo].map((ride) => [ride, ride.hull.map(([l, r, t, b, base, h]) => ({ l, r, t, b, base, h }))]),
+)
 export function carHit(cars, x, y, z, dx, dy, dz, max) {
   let t = dy < 0 ? Math.min(max, -y / dy) : max,
     car = null
@@ -210,7 +216,7 @@ export function carHit(cars, x, y, z, dx, dy, dz, max) {
     const a = Math.sin(c.yaw),
       b = Math.cos(c.yaw),
       o = cartSpace(c, { x, z })
-    const near = rayWall(o.x, y, o.z, b * dx + a * dz, dy, a * dx - b * dz, t, 0, hull)
+    const near = rayWall(o.x, y, o.z, b * dx + a * dz, dy, a * dx - b * dz, t, 0, hulls.get(rideOf(c.id)))
     if (near >= t) continue
     t = near
     car = c
@@ -230,11 +236,12 @@ function collide(p, q) {
     return Math.abs(at.x) < m.w + b * n.w + a * n.l && Math.abs(at.z) < m.l + a * n.w + b * n.l
   })
 }
-export const cartsTouch = (a, b) => distance(a, b) < 4.7 && collide({ ...a, ...CART }, { ...b, ...CART })
-export function cartFits(x, z, yaw, extra = []) {
-  const cart = { x, z, yaw, ...CART }
-  const w = Math.abs(CART.l * Math.sin(yaw)) + Math.abs(CART.w * Math.cos(yaw))
-  const d = Math.abs(CART.l * Math.cos(yaw)) + Math.abs(CART.w * Math.sin(yaw))
+const outline = (c) => ({ ...c, w: rideOf(c.id).w, l: rideOf(c.id).l })
+export const cartsTouch = (a, b) => distance(a, b) < 4.7 && collide(outline(a), outline(b))
+export function cartFits(x, z, yaw, extra = [], ride = joyride) {
+  const cart = { x, z, yaw, w: ride.w, l: ride.l }
+  const w = Math.abs(ride.l * Math.sin(yaw)) + Math.abs(ride.w * Math.cos(yaw))
+  const d = Math.abs(ride.l * Math.cos(yaw)) + Math.abs(ride.w * Math.sin(yaw))
   if (x - w < minX || x + w > maxX || z - d < minZ || z + d > maxZ || indoors(x, z)) return false
   for (const b of nearby(x, z)) {
     if (b.base >= 2.2 || b.h < 0.12 || x + w <= b.l || x - w >= b.r || z + d <= b.t || z - d >= b.b) continue
@@ -252,20 +259,30 @@ export function cartFits(x, z, yaw, extra = []) {
       }),
   )
 }
+// Whether someone can walk straight from one place to another without touching a vehicle, or just stand at the first.
+export function passes(c, from, to = from) {
+  const { w, l, tall } = rideOf(c.id),
+    a = cartSpace(c, from),
+    b = cartSpace(c, to)
+  const box = [{ l: -w, r: w, t: -l, b: l, base: 0, h: tall }]
+  return rayWall(a.x, 0.5, a.z, b.x - a.x, 0, b.z - a.z, 1, 0.45, box) >= 1
+}
 export function separateCars(p, cars, extra = []) {
-  if (p.car >= 0 || p.y > 2.15) return
+  if (p.car >= 0) return
   for (const c of cars) {
+    const { w, l, tall } = rideOf(c.id)
+    if (p.y > tall) continue
     const { x: rx, z: rz } = cartSpace(c, p)
-    const du = CART.w + 0.46 - Math.abs(rx),
-      dv = CART.l + 0.46 - Math.abs(rz)
+    const du = w + 0.46 - Math.abs(rx),
+      dv = l + 0.46 - Math.abs(rz)
     if (du <= 0 || dv <= 0) continue
     const a = Math.sin(c.yaw),
       b = Math.cos(c.yaw)
     const u = du < dv ? Math.sign(rx || 1) * (du + 0.003) : 0
     const v = du < dv ? 0 : Math.sign(rz || 1) * (dv + 0.003)
     move(p, b * u + a * v, a * u - b * v, 0.46, extra)
-    // Keep moving around parked cars when an AI route crosses an axle.
-    if (p.bot && p.mark) {
+    // Keep moving around parked carts when an AI route crosses an axle. They plan their own way past a Veo.
+    if (p.bot && p.mark && rideOf(c.id) === joyride) {
       const ux = p.mark.x - p.x,
         uz = p.mark.z - p.z
       const side = du < dv ? 0 : Math.sign(b * ux + a * uz || rx || 1) * 0.14

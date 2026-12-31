@@ -5,14 +5,46 @@ export const HOLD = 8,
   REDEPLOY = 4,
   REACH = 3.2
 export const starterAmmo = [150, 25, 84]
-// Joyride carts. Seats are metres right (x) and ahead (z) of the chassis center. Seat 0 has the wheel.
+// The two vehicles. Distances are metres from the middle of the chassis, x to the right and z ahead, and seat 0
+// steers. `hull` lists the solid panels as left, right, back, front, bottom and top. Shots pass through the gaps.
+// `guard` is the share of a hit that gets through to a rider, and `legs` how far they can be hit below the eye. AI
+// rivals miss by more the faster a rider goes, by `elude` for every metre per second.
 export const joyride = {
+  name: 'Joyride',
   hp: 500,
   burn: 125, // At a quarter health the cart catches fire and burns down on its own.
   fuse: 5,
   wreck: 20, // Seconds before a fresh cart replaces a wreck at its pad.
   fade: 1.5, // The wreck crumbles away over the last of them.
   eye: 1.63,
+  legs: 0.86,
+  guard: 0.56,
+  elude: 0,
+  w: 0.82, // Half its width, then half its length.
+  l: 2.2,
+  tall: 2.15,
+  hull: [
+    [-0.76, 0.76, -2.16, 2.16, 0.2, 0.78],
+    [-0.7, 0.7, 1.22, 2.12, 0.78, 1.08],
+    [-0.68, 0.68, 0.02, 0.16, 0.78, 1.2],
+    [-0.68, 0.68, -1, -0.86, 0.78, 1.2],
+    [-0.68, 0.68, -2.02, -1.88, 0.78, 1.2],
+    [-0.8, 0.8, -2.2, 1.3, 1.99, 2.11],
+  ],
+  // Metres per second, and radians per second at full lock. `lag` is how much of the last turn carries over each tick.
+  drive: {
+    pull: 20,
+    drag: 0.44,
+    coast: 1.45,
+    brake: 7,
+    back: 12,
+    top: 29,
+    turn: 1.92,
+    lag: 0,
+    axle: -1.2,
+  },
+  ram: 3, // Damage for each metre per second when it runs a rival over.
+  blast: { reach: 8, harm: 110, dent: 260, push: 20, lift: 6, glass: 11 },
   numbers: [35, 12, 7, 21, 48, 64],
   seats: [
     { name: 'Driver', x: -0.36, z: 0.4 },
@@ -20,6 +52,45 @@ export const joyride = {
     { name: 'Middle row', x: -0.34, z: -0.62 },
     { name: 'Back row', x: 0.34, z: -1.64 },
   ],
+}
+// One seat, and nothing between the rider and incoming fire. They steer with one hand and shoot with the other.
+export const veo = {
+  name: 'Veo',
+  hp: 200,
+  burn: 50,
+  fuse: 3,
+  wreck: 20,
+  fade: 1.5,
+  eye: 1.66,
+  legs: 1.34,
+  guard: 0.85,
+  elude: 0.05,
+  w: 0.3,
+  l: 0.86,
+  tall: 1.15,
+  hull: [
+    [-0.05, 0.05, -0.86, -0.36, 0, 0.52],
+    [-0.09, 0.09, -0.62, 0.3, 0.17, 0.32],
+    [-0.08, 0.08, -0.56, -0.1, 0.32, 0.8],
+    [-0.08, 0.08, 0.18, 0.44, 0.32, 1.1],
+    [-0.19, 0.19, 0.42, 0.72, 0.62, 0.84],
+    [-0.05, 0.05, 0.36, 0.86, 0, 0.56],
+  ],
+  drive: {
+    pull: 27,
+    drag: 0.6,
+    coast: 1.6,
+    brake: 8,
+    back: 5,
+    top: 26,
+    turn: 2.3,
+    lag: 0.68,
+    axle: -0.61,
+  },
+  ram: 1.6,
+  blast: { reach: 5, harm: 70, dent: 130, push: 14, lift: 4.6, glass: 7 },
+  numbers: [118, 204, 231, 275, 302, 347, 366, 413, 429, 458, 506, 512, 587, 640],
+  seats: [{ name: 'Rider', x: 0, z: -0.31 }],
 }
 export const roles = [
   'Rifle · Presses objectives at medium range',

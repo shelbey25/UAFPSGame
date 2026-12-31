@@ -3,6 +3,9 @@ import { airChunk, insideChunk, shared } from './gorgas-finishes.js'
 import { breakup } from './materials.js'
 import { Xray } from './xray.js'
 
+// How near and far the camera that looks at people from the sun can see
+const NEAR = 0.2,
+  FAR = 149
 const vertexShader = `
   varying vec2 screen;
   void main(){ screen=uv; gl_Position=vec4(position.xy,0.,1.); }
@@ -120,6 +123,8 @@ const volume =
 
 const finish =
   common +
+  airChunk +
+  insideChunk +
   `
   uniform sampler2D haze, weapon, actorDepth, radiance, meter, marked;
   uniform float barrel, bloom, clarity, outline;
@@ -138,7 +143,7 @@ const finish =
   uniform vec3 flare, front;
   uniform vec4 shock;
   uniform float fringe, heat, blur, grain;
-  uniform mat4 previousVP, actorVP;
+  uniform mat4 previousVP, actorVP, ride;
   vec3 grade(vec3 c){
     // Work in linear light before applying ACES. Cool the toe and retain gold in the shoulder.
     float lum=dot(c,vec3(.2126,.7152,.0722));
@@ -146,25 +151,45 @@ const finish =
     vec3 graded=mix(vec3(lum),c,1.046)*tint;
     return max(vec3(.0),graded+vec3(.002,.003,.005)*(1.-smoothstep(.0,.14,lum)));
   }
+  // The step from one whole pixel to the next on the same surface, which is the side where the depth changes less.
+  // The lens reads some pixels twice and skips others, so neighbors on the screen would not do.
+  vec3 across(vec2 at,float z,vec2 way){
+    float a=texture2D(zBuffer,at+way).r,b=texture2D(zBuffer,at-way).r;
+    vec3 here=reconstruct(at,z);
+    return abs(a-z)<abs(b-z)?reconstruct(at+way,a)-here:here-reconstruct(at-way,b);
+  }
   float shadows(vec3 world){
     // Look up from just off the surface, so pale panels at a grazing angle do not shadow themselves.
-    vec3 face=normalize(cross(dFdx(world),dFdy(world)));
-    vec3 lifted=world+face*sign(dot(face,eye-world))*.11;
+    vec2 at=(floor(v/pixel)+.5)*pixel;
+    float d=texture2D(zBuffer,at).r;
+    vec3 face=normalize(cross(across(at,d,vec2(pixel.x,0.)),across(at,d,vec2(0.,pixel.y))));
+    face*=sign(dot(face,eye-world));
+    vec3 lifted=world+face*.11;
     vec3 p=(actorVP*vec4(lifted,1.)).xyz*.5+.5;
     if(any(lessThan(p,vec3(.002)))||any(greaterThan(p,vec3(.998))))return 1.;
     // Weight four comparisons by distance for an even edge instead of steps.
     vec2 cell=p.xy*2048.-.5,f=fract(cell);
-    float shadow=0.;
+    float shadow=0.,first=1.;
     for(int i=0;i<4;i++){
       vec2 corner=vec2(i%2,i/2);
       vec2 w=mix(1.-f,f,corner);
-      shadow+=w.x*w.y*step(texture2D(actorDepth,(floor(cell)+corner+.5)/2048.).r+.0013,p.z);
+      float z=texture2D(actorDepth,(floor(cell)+corner+.5)/2048.).r;
+      shadow+=w.x*w.y*step(z+.0013,p.z);
+      first=min(first,z);
     }
+    if(shadow<=0.)return 1.;
     float direct=visibility((shadowVP*vec4(world,1.)).xyz);
+    // Even in the shade people darken the ground a little, or they would seem to float.
+    float shade=.184;
+    // Nobody in the library may show on the outside of its walls, not even the end of a gun held against one.
+    if(within(inFrame(lifted+sun*(p.z-first)*${(FAR - NEAR).toFixed(1)}),.4)>0.){
+      shade=0.;
+      direct*=step(0.,dot(face,sun));
+    }
     // People mark the side that faces away from the sun, which is dark already. Rooms only have shadows where
     // the sun falls in through a window.
     float mark=texture2D(frame,v).a;
-    return 1.-shadow*min(1.,mark)*mix(.184+.5*direct,.8*direct,step(1.5,mark));
+    return 1.-shadow*min(1.,mark)*mix(shade+.5*direct,.8*direct,step(1.5,mark));
   }
   // Paired horizon taps cancel the local slope on flat ground.
   float contact(vec3 pos){
@@ -212,6 +237,9 @@ const finish =
       vec4 prev=previousVP*vec4(pos,1.);
       vec2 flow=(v-(prev.xy/max(prev.w,.001)*.5+.5))*blur;
       flow*=min(1.,.019/max(length(flow),.00001));
+      // What you ride moves along with the camera, so it stays sharp.
+      vec4 aboard=ride*vec4(pos,1.);
+      if(all(lessThan(abs(aboard.xyz),aboard.www)))flow=vec2(0.);
       if(length(flow)>pixel.x*.55){
         float total=1.;
         for(int i=1;i<=6;i++){
@@ -369,7 +397,7 @@ export class Optics {
     }
     this.dynamic = buffer(T.UnsignedByteType, true)
     this.dynamic.setSize(2048, 2048)
-    this.sunCamera = new T.OrthographicCamera(-42, 42, 23, -23, 0.2, 149)
+    this.sunCamera = new T.OrthographicCamera(-42, 42, 23, -23, NEAR, FAR)
     this.sunCamera.layers.set(2)
     this.depth = new T.MeshDepthMaterial()
     this.vp = new T.Matrix4()
@@ -383,6 +411,7 @@ export class Optics {
       actorDepth: this.dynamic.depthTexture,
       actorVP: new T.Matrix4(),
       previousVP: new T.Matrix4(),
+      ride: new T.Matrix4().multiplyScalar(0), // Turns a box around your vehicle into a unit cube. All zero on foot.
       inverseVP: new T.Matrix4(),
       shadowVP: arena.light.shadow.matrix,
       eye: new T.Vector3(),
@@ -428,7 +457,7 @@ export class Optics {
     this.adapt = pass(adaptation)
     this.indoor = pass(indoor, shared)
     this.atmosphere = pass(volume)
-    this.grade = pass(finish)
+    this.grade = pass(finish, shared)
     this.quad = new T.Mesh(new T.PlaneGeometry(2, 2), this.grade)
     this.quad.frustumCulled = false
     this.post = new T.Scene()

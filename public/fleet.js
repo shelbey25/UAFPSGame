@@ -1,8 +1,9 @@
 import * as T from './three.module.js'
-import { joyrideCart, TIRE, MASS } from './cart.js'
+import * as cart from './cart.js'
+import * as bike from './veo.js'
 import { texture } from './materials.js'
-import { joyride } from './rules.js'
-import { cartPoint, clamp, distance, free, rng } from './world.js'
+import { joyride, veo } from './rules.js'
+import { cartPoint, clamp, distance, free, pads, rideOf, rng } from './world.js'
 
 const { lerp, smoothstep } = T.MathUtils
 const PI = Math.PI,
@@ -16,6 +17,60 @@ const GRAVITY = 12.6,
   AIR = 1.34,
   HOP = 0.38,
   BURNS = 15 // Seconds of open flame on a wreck.
+// How each kind looks as it moves, burns and comes apart. `size` scales the blast, `roll` and `sink` say how the frame
+// comes to rest, and the spots are where its flames and smoke rise from.
+const kinds = new Map([
+  [
+    joyride,
+    {
+      build: cart.joyrideCart,
+      mass: cart.MASS,
+      tire: cart.TIRE,
+      shade: [3.1, 6],
+      size: 1,
+      roll: 0,
+      sink: 0.19,
+      paint: [0xf1eee6, 0xe4e0d6, 0xd9d2c4, 0x2a2d30, 0x191b1d, 0x14110f],
+      smoke: [0.35, 1, -1.6],
+      burning: [
+        [0.25, 0.98, -1.7],
+        [-0.25, 0.94, -1.8],
+        [0, 1.02, -1.45],
+        [0.45, 0.72, 1.9],
+      ],
+      wreck: [
+        [0, 0.65, -1.6],
+        [0.2, 0.55, -0.5],
+        [-0.2, 0.7, 0.6],
+        [0.1, 0.7, 1.6],
+      ],
+    },
+  ],
+  [
+    veo,
+    {
+      build: bike.veoBike,
+      mass: bike.MASS,
+      tire: bike.TIRE,
+      shade: [0.95, 2.5],
+      size: 0.55,
+      roll: 1.78, // A bike ends up on its side.
+      sink: 0.405,
+      paint: [0x43d3c6, 0x35bfb3, 0x1c1e20, 0x2a2d30, 0x191b1d, 0x14110f],
+      smoke: [0.08, 0.34, 0.5],
+      burning: [
+        [0, 0.36, 0.55],
+        [0.03, 0.32, 0.3],
+        [-0.03, 0.3, 0.05],
+      ],
+      wreck: [
+        [0, 0.3, 0.4],
+        [0, 0.35, 0],
+        [0, 0.5, -0.25],
+      ],
+    },
+  ],
+])
 const leap = (t, air) => (t > 0 && t < air ? 0.5 * GRAVITY * t * (air - t) : 0)
 const DOWN = vec(0, -1, 0),
   STILL = new T.Quaternion(),
@@ -142,13 +197,16 @@ export class Fleet {
     this.clock = { value: 0 }
     this.shards = new Shards(scene)
     this.quake = 0
-    this.carts = joyride.numbers.map((_, id) => {
-      const v = joyrideCart(id, this.clock)
+    this.carts = pads.map((_, id) => {
+      const ride = rideOf(id),
+        kind = kinds.get(ride),
+        v = kind.build(ride === veo ? id - joyride.numbers.length : id, this.clock)
+      Object.assign(v, { ride, kind })
       v.shadow = shadow.clone()
-      v.shadow.scale.set(3.1, 6, 1)
+      v.shadow.scale.set(...kind.shade, 1)
       v.root.add(v.shadow)
       v.scorch = new T.Mesh(
-        new T.PlaneGeometry(9.5, 9.5),
+        new T.PlaneGeometry(1, 1),
         new T.MeshBasicMaterial({
           map: scorch,
           transparent: true,
@@ -158,11 +216,12 @@ export class Fleet {
           polygonOffsetUnits: -3,
         }),
       )
+      v.scorch.scale.setScalar(9.5 * (0.2 + 0.8 * kind.size))
       v.scorch.rotation.x = -PI / 2
       v.scorch.position.y = 0.046
       scene.add(v.root, v.scorch)
       Object.assign(v, { id, x: 1e4, z: 1e4, yaw: 0, speed: 0, rate: 0, steer: 0 })
-      Object.assign(v, { dip: 0, dipSpeed: 0, tilt: 0, tiltSpeed: 0, owed: {} })
+      Object.assign(v, { dip: 0, dipSpeed: 0, tilt: 0, tiltSpeed: 0, prop: 1, owed: {} })
       this.mend(v)
       v.scorch.material.opacity = 0
       return v
@@ -197,7 +256,9 @@ export class Fleet {
     }
     v.panels.forEach((o) => (o.visible = false))
     v.frame.visible = false
-    v.roll.position.y = MASS
+    v.helm.visible = true
+    for (const m of v.shy) m.layers.disable(2)
+    v.roll.position.y = v.kind.mass
     v.roll.rotation.set(0, 0, 0)
     v.state.burn.value = v.state.crush.value = v.state.heat.value = 0
   }
@@ -207,13 +268,14 @@ export class Fleet {
     v.flip = random() > 0.5 ? 1 : -1
     v.slump = [spread(0.07), spread(0.09)]
     v.slammed = false
-    v.whole.visible = v.far.visible = false
+    v.whole.visible = v.far.visible = v.helm.visible = false
     v.frame.visible = true
+    for (const m of v.shy) m.layers.enable(2)
     v.scorch.position.set(v.x, v.scorch.position.y, v.z)
     v.scorch.rotation.z = random() * 6
     v.root.updateMatrixWorld(true)
     for (const o of v.loose) {
-      const { x, y, z } = o.home.position,
+      const { x, y, z } = o.spot,
         low = v.wheels.includes(o) ? 0 : 0.35
       o.visible = true
       this.scene.attach(o)
@@ -229,6 +291,8 @@ export class Fleet {
       o.landed = false
       o.trail = 0
     }
+    v.base.rotation.set(0, 0, 0)
+    v.base.position.y = -v.kind.mass
   }
   boom(f, t) {
     const v = this.carts[f.car]
@@ -237,18 +301,21 @@ export class Fleet {
     v.root.position.set(v.x, 0, v.z)
     this.scatter(v, t)
     const { particles } = this,
-      at = vec(v.x, 0.85, v.z),
+      { size, paint } = v.kind,
+      wide = Math.sqrt(size), // A smaller blast throws less, but nearly as hard.
+      many = (n) => Math.round(n * size),
+      at = vec(v.x, 0.85 * wide, v.z),
       p = vec(),
       burst = (power, lift) => {
         const angle = random() * 6.283,
           r = Math.sqrt(random())
-        return vec(Math.cos(angle) * r * power, lift, Math.sin(angle) * r * power)
+        return vec(Math.cos(angle) * r * power, lift, Math.sin(angle) * r * power).multiplyScalar(wide)
       }
-    particles.flare(at, 1150, 38, 3.4)
-    particles.flash(at, t, 11, 0.16)
-    particles.flash(p.copy(at).setY(1.8), t, 6, 0.3)
+    particles.flare(at, 1150 * size, 38 * wide, 3.4)
+    particles.flash(at, t, 11 * wide, 0.16)
+    particles.flash(p.copy(at).setY(1.8 * wide), t, 6 * wide, 0.3)
     // Smoke goes in first so the brighter gas inside the fireball draws over it.
-    for (let i = 0; i < 30; i++)
+    for (let i = 0; i < many(30); i++)
       particles.puff(
         p.copy(at).add(burst(1.5, 0.3 + random())),
         t + random() * 0.3,
@@ -259,33 +326,33 @@ export class Fleet {
           cool: 1.7,
           soot: 0.03 + random() * 0.03,
           rise: 1.6 + random() * 1.3,
-          size: 2 + random() * 1.4,
+          size: (2 + random() * 1.4) * wide,
           grow: 0.85,
           drag: 2.3,
         },
       )
-    for (let i = 0; i < 54; i++)
+    for (let i = 0; i < many(54); i++)
       particles.puff(p.copy(at).add(burst(0.7, 0.2)), t, burst(17, 1 + random() * 12), 1.3 + random() * 1.7, {
         heat: 1.15 + random() * 0.45,
         cool: 1.3 + random() * 1.1,
         soot: 0.03 + random() * 0.02,
         rise: 2.4 + random() * 2,
-        size: 1.3 + random() * 1.5,
+        size: (1.3 + random() * 1.5) * wide,
         grow: 0.75,
         drag: 3.6,
       })
-    for (let i = 0; i < 16; i++)
+    for (let i = 0; i < many(16); i++)
       particles.puff(at, t, burst(5, 1 + random() * 4), 0.35 + random() * 0.4, {
         heat: 2,
         cool: 2.4,
-        size: 2 + random() * 1.5,
+        size: (2 + random() * 1.5) * wide,
         grow: 1.2,
         drag: 4,
       })
     // Flat skirt of dust racing out along the ground.
-    for (let i = 0; i < 54; i++) {
-      const angle = (i / 54) * 6.283 + random() * 0.2,
-        speed = 15 + random() * 10
+    for (let i = 0; i < many(54); i++) {
+      const angle = (i / many(54)) * 6.283 + random() * 0.2,
+        speed = (15 + random() * 10) * wide
       particles.puff(
         p.set(v.x, 0.3, v.z),
         t,
@@ -294,13 +361,13 @@ export class Fleet {
         {
           soot: 0.15 + random() * 0.07,
           rise: 0.28,
-          size: 0.8 + random(),
+          size: (0.8 + random()) * wide,
           grow: 0.95,
           drag: 3.1,
         },
       )
     }
-    for (let i = 0; i < 170; i++)
+    for (let i = 0; i < many(170); i++)
       particles.spark(
         at,
         t,
@@ -309,15 +376,13 @@ export class Fleet {
         0.022 + random() * 0.028,
         0.12 + random() * 0.5,
       )
-    for (let i = 0; i < 96; i++) {
-      const color = [0xf1eee6, 0xe4e0d6, 0xd9d2c4, 0x2a2d30, 0x191b1d, 0x14110f][
-        Math.floor(random() ** 1.3 * 6)
-      ]
+    for (let i = 0; i < many(96); i++) {
+      const color = paint[Math.floor(random() ** 1.3 * 6)]
       this.shards.put(
         p.copy(at).add(burst(1, spread(0.4))),
         burst(11, 3 + random() * 11),
         color,
-        0.1 + random() ** 2 * 0.42,
+        (0.1 + random() ** 2 * 0.42) * wide,
       )
     }
   }
@@ -377,9 +442,12 @@ export class Fleet {
   }
   flames(v, t, dt, power, spots) {
     const { particles } = this,
+      { size } = v.kind,
       pick = () =>
         v.body.localToWorld(
-          vec(...spots[Math.floor(random() * spots.length)]).add(vec(spread(0.3), 0, spread(0.25))),
+          vec(...spots[Math.floor(random() * spots.length)]).add(
+            vec(spread(0.3 * size), 0, spread(0.25 * size)),
+          ),
         )
     this.stream(v, 'smoke', 13 * power, dt, () =>
       particles.puff(
@@ -403,7 +471,7 @@ export class Fleet {
         t,
         vec(spread(0.3), 0.5 + random() * 0.7, spread(0.3)),
         0.4 + random() * 0.5,
-        (0.6 + random() * 0.75) * (0.5 + power * 0.6),
+        (0.6 + random() * 0.75) * (0.5 + power * 0.6) * Math.sqrt(size),
         1.1 + random() * 0.4,
       ),
     )
@@ -419,21 +487,22 @@ export class Fleet {
     )
   }
   wreck(v, car, t, dt, near) {
-    const { state, roll } = v,
-      { particles } = this
+    const { state, roll, kind } = v,
+      { particles } = this,
+      power = 0.3 + 0.7 * kind.size
     const age = t - v.blown,
       after = age - AIR,
       flight = clamp(age / AIR, 0, 1)
     state.burn.value = smoothstep(age, 0, 0.3)
     state.crush.value = smoothstep(age, 0, 0.12) * 0.7 + smoothstep(after, 0, 0.07) * 0.3
     state.heat.value = Math.exp(-age / 5)
-    state.fade.value = clamp(1 - car.wreck / joyride.fade, 0, 1)
+    state.fade.value = clamp(1 - car.wreck / v.ride.fade, 0, 1)
     const wobble = after > 0 ? Math.exp(-after * 5) * Math.sin(after * 19) * 0.13 : 0
-    roll.position.y = MASS + leap(age, AIR) + leap(after, HOP) - 0.19 * smoothstep(flight, 0.5, 1)
+    roll.position.y = kind.mass + leap(age, AIR) + leap(after, HOP) - kind.sink * smoothstep(flight, 0.5, 1)
     roll.rotation.set(
       Math.sin(flight * PI) * 0.42 + flight * v.slump[0] + wobble * 0.5,
       0,
-      flight * (v.flip * PI * 2 + v.slump[1]) + wobble,
+      flight * (v.flip * (PI * 2 + kind.roll) + v.slump[1]) + wobble,
       'XYZ',
     )
     for (const o of v.loose) {
@@ -482,17 +551,12 @@ export class Fleet {
     }
     const left = state.fade.value ? 0 : 1 - smoothstep(age, BURNS * 0.45, BURNS)
     if (near && left > 0 && age > 0.25)
-      this.flames(v, t, dt, (age < AIR ? 1.35 : 1) * left, [
-        [0, 0.65, -1.6],
-        [0.2, 0.55, -0.5],
-        [-0.2, 0.7, 0.6],
-        [0.1, 0.7, 1.6],
-      ])
+      this.flames(v, t, dt, (age < AIR ? 1.35 : 1) * left * power, kind.wreck)
     v.scorch.material.opacity = Math.max(v.scorch.material.opacity, smoothstep(age, 0, 0.4))
   }
   // A cart that was already destroyed when it came into view shows the end of the animation.
   settle(v, t, car) {
-    this.scatter(v, t - (joyride.wreck - car.wreck) - 0.01)
+    this.scatter(v, t - (v.ride.wreck - car.wreck) - 0.01)
     for (let i = 0; i < 150; i++) for (const o of v.loose) this.tumble(o, t, 1 / 40, true)
     v.slammed = true
     v.scorch.material.opacity = 1
@@ -515,7 +579,7 @@ export class Fleet {
       }
       // Carry each snapshot forward so motion stays even between them.
       const lead = car.wreck ? 0 : clamp(age, 0, 0.12),
-        rate = car.turn * 1.92 * clamp(car.speed / 6, -1, 1),
+        rate = car.turn * v.ride.drive.turn * clamp(car.speed / 6, -1, 1),
         yaw = car.yaw + rate * lead,
         at = cartPoint({ ...car, yaw: car.yaw + (rate * lead) / 2 }, 0, car.speed * lead)
       const jump = distance(at, v) > 7,
@@ -533,15 +597,25 @@ export class Fleet {
       if (v.blown !== null) {
         const since = t - v.blown,
           kick = Math.exp(-since * 2.7) + (since > AIR ? 0.4 * Math.exp((AIR - since) * 6) : 0)
-        this.quake = Math.max(this.quake, kick * clamp(1.25 - range / 46, 0, 1))
+        this.quake = Math.max(this.quake, kick * v.kind.size * clamp(1.25 - range / 46, 0, 1))
         this.wreck(v, car, t, dt, range < 130)
       } else {
-        this.drive(v, car, t, dt, was, jump)
         const close = range < reach
         v.whole.visible = v.helm.visible = close
         v.wheels.forEach((o) => (o.visible = close))
-        v.far.visible = !close
-        v.glass.opacity = car.id === own ? 0.05 : 0.17 // Nobody wants to aim through a glare.
+        if (v.ride === veo) {
+          this.balance(v, car, t, dt, was, jump)
+          v.stand.visible = close
+          // Up close the simple copy only casts the shadow.
+          if (v.close !== close) v.far.traverse((m) => m.layers[close ? 'disable' : 'enable'](0))
+          v.close = close
+        } else {
+          this.drive(v, car, t, dt, was, jump)
+          v.far.visible = !close
+          v.glass.opacity = car.id === own ? 0.05 : 0.17 // Nobody wants to aim through a glare.
+        }
+        v.state.fade.value = Math.max(0, v.state.fade.value - dt * 1.1)
+        v.scorch.material.opacity = Math.max(0, v.scorch.material.opacity - dt * 0.14)
         if (range < 110) this.injury(v, car, t, dt)
       }
       // Shadows cannot dissolve with the paint, so they come and go halfway through.
@@ -550,15 +624,15 @@ export class Fleet {
       if (v.solid !== solid) for (const m of v.casters) m.layers[solid ? 'enable' : 'disable'](2)
       v.solid = solid
       v.root.updateMatrixWorld(true)
-      const blaze = v.blown !== null ? 1 - smoothstep(t - v.blown, 6, BURNS) : +(car.hp <= joyride.burn) * 0.6
+      const blaze = v.blown !== null ? 1 - smoothstep(t - v.blown, 6, BURNS) : +(car.hp <= v.ride.burn) * 0.6
       if (blaze > 0 && range < 45 && (!hearth || range < hearth.range)) hearth = { v, range, blaze }
     }
     this.shards.update(dt)
     // The nearest fire borrows the blast light once the flash itself has died down.
     if (hearth)
       this.particles.glow(
-        a.set(hearth.v.x, 1.3, hearth.v.z),
-        hearth.blaze * (30 + 9 * Math.sin(t * 17) + 7 * Math.sin(t * 29 + 1)),
+        a.set(hearth.v.x, 0.3 + hearth.v.kind.size, hearth.v.z),
+        hearth.blaze * hearth.v.kind.size * (30 + 9 * Math.sin(t * 17) + 7 * Math.sin(t * 29 + 1)),
       )
   }
   drive(v, car, t, dt, was, jump) {
@@ -576,36 +650,55 @@ export class Fleet {
       Math.sin(t * 61) * 0.0016 * Math.min(1, pace / 3)
     v.wheels.forEach((o, i) => {
       o.rotation.y = i < 2 ? -v.steer * 0.44 : 0
-      o.children[0].rotation.x -= (dt * v.speed) / TIRE
+      o.children[0].rotation.x -= (dt * v.speed) / v.kind.tire
     })
     v.helm.children[0].rotation.z = -v.steer * 1.9
-    v.state.fade.value = Math.max(0, v.state.fade.value - dt * 1.1)
-    v.scorch.material.opacity = Math.max(0, v.scorch.material.opacity - dt * 0.14)
+  }
+  // A bike leans into its turns, lifts its nose as it pulls away and rests on its stand while nobody is aboard.
+  balance(v, car, t, dt, was, jump) {
+    const step = Math.min(dt, 0.033),
+      pace = Math.abs(v.speed),
+      ridden = car.seats[0] >= 0,
+      nose = jump ? 0 : clamp(((v.speed - was) / Math.max(dt, 0.001)) * 0.004, -0.04, 0.1),
+      // Waiting at a standstill, the rider has their left foot on the ground.
+      lean =
+        clamp(-Math.atan((v.speed * v.rate) / 17), -0.54, 0.54) +
+        (ridden ? 0.07 * (1 - smoothstep(pace, 0.6, 2.6)) : 0)
+    v.dipSpeed += ((nose - v.dip) * 90 - v.dipSpeed * 13) * step
+    v.dip += v.dipSpeed * step
+    v.tiltSpeed += ((lean - v.tilt) * 90 - v.tiltSpeed * 14) * step
+    v.tilt += v.tiltSpeed * step
+    v.base.rotation.set(v.dip, 0, v.tilt)
+    v.base.position.y = -bike.AXLES[0] * Math.sin(Math.abs(v.dip)) - v.kind.mass
+    v.body.position.y =
+      Math.sin(t * 27 + v.id) * 0.003 * Math.min(1, pace / 7) +
+      Math.sin(t * 61) * 0.0012 * Math.min(1, pace / 3)
+    v.prop = lerp(v.prop, +(!ridden && pace < 2), ease(9, dt))
+    v.stand.rotation.x = -1.36 * (1 - v.prop)
+    // The faster it goes, the less the bars need to turn.
+    v.helm.quaternion.setFromAxisAngle(bike.STEER, -v.steer * lerp(0.6, 0.12, smoothstep(pace, 1, 14)))
+    for (const o of v.wheels) o.children[0].rotation.x -= (dt * v.speed) / v.kind.tire
   }
   // Soot, smoke and finally fire show how much more a cart can take.
   injury(v, car, t, dt) {
-    const hurt = 1 - car.hp / joyride.hp,
-      burning = car.hp <= joyride.burn
+    const { hp, burn } = v.ride,
+      { size, burning, smoke } = v.kind,
+      hurt = 1 - car.hp / hp,
+      alight = car.hp <= burn
     v.state.burn.value = lerp(v.state.burn.value, smoothstep(hurt, 0.2, 1) * 0.72, ease(4, dt))
-    v.state.heat.value = burning ? 0.7 : 0
-    if (burning)
-      this.flames(v, t, dt, 0.5 + 0.45 * (1 - car.hp / joyride.burn), [
-        [0.25, 0.98, -1.7],
-        [-0.25, 0.94, -1.8],
-        [0, 1.02, -1.45],
-        [0.45, 0.72, 1.9],
-      ])
+    v.state.heat.value = alight ? 0.7 : 0
+    if (alight) this.flames(v, t, dt, (0.5 + 0.45 * (1 - car.hp / burn)) * (0.3 + 0.7 * size), burning)
     else if (hurt > 0.35)
-      this.stream(v, 'smoke', 7 + (hurt - 0.35) * 30, dt, () =>
+      this.stream(v, 'smoke', (7 + (hurt - 0.35) * 30) * size, dt, () =>
         this.particles.puff(
-          v.body.localToWorld(vec(spread(0.35), 1, -1.6)),
+          v.body.localToWorld(vec(spread(smoke[0]), smoke[1], smoke[2])),
           t,
           vec(spread(0.3), 0.9, spread(0.3)),
           1.5 + random() * 1.4,
           {
             soot: lerp(0.17, 0.03, smoothstep(hurt, 0.35, 0.72)),
             rise: 1.7,
-            size: 0.4 + random() * 0.3,
+            size: (0.4 + random() * 0.3) * Math.sqrt(size),
             grow: 0.8,
           },
         ),

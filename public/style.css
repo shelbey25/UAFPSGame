@@ -511,6 +511,9 @@ h2 {
 .dialog .row span:last-child {
   text-align: right;
 }
+.dialog .row kbd {
+  flex: none;
+}
 kbd {
   font: 650 11px Inter;
   display: inline-block;
@@ -682,6 +685,9 @@ kbd {
   color: #ffda82;
   font-size: 1.4em;
   vertical-align: -0.05em;
+}
+.mapfoot .veo {
+  color: #4fe0d0;
 }
 .mapfoot > * {white-space:nowrap}
 .mapfoot a {color:inherit;text-transform:none;letter-spacing:.01em}
@@ -997,6 +1003,24 @@ kbd {
 #aim.toss:before,
 #aim.toss:after {
   display: none;
+}
+/* Something beside the rider is in the way of the shot. */
+#aim.blocked {
+  background: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 0;
+}
+#aim.blocked:before,
+#aim.blocked:after {
+  width: 15px;
+  height: 2px;
+  background: #ff4d55;
+  opacity: 1;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+#aim.blocked:after {
+  transform: translate(-50%, -50%) rotate(-45deg);
 }
 #scope i {
   position: absolute;
@@ -1716,7 +1740,7 @@ kbd {
 #cart {
   bottom: max(16.5vh, 96px);
 }
-/* Seats and body condition while riding in a Joyride. */
+/* The vehicle you are riding, and how much more it can take. */
 #cart {
   --ink: #dfecf9;
   --size: clamp(11px, min(1.14vw, 1.75vh), 19px);
@@ -1737,9 +1761,27 @@ kbd {
   height: 8.3em;
   overflow: visible;
 }
-#cart .tires {
+#cart .two,
+#cart.bike .four {
+  display: none;
+}
+#cart.bike .two {
+  display: block;
+  width: 9.4em;
+  height: 6.5em;
+}
+#cart .tires,
+#cart .wheels {
   fill: #05080c;
   stroke: #8494a3;
+}
+#cart .wheels {
+  stroke-width: 4;
+}
+#cart .two .shell {
+  fill: #4fe0d0;
+  fill-opacity: 0.24;
+  stroke: #9ff2e8;
 }
 #cart .shell {
   fill: #e9edf1;
