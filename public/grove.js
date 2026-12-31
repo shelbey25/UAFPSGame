@@ -261,6 +261,8 @@ export function vegetation(scene, quad) {
             ;[batch[j], batch[i]] = [batch[i], batch[j]]
           }
         const o = instances(batch, geo, material, cast)
+        o.computeBoundingBox()
+        o.boundingBox.expandByScalar(0.55) // Allow the tips to move in the wind.
         update.push({ o, center: o.boundingSphere.center, count: o.count, range })
       }
     }
@@ -306,11 +308,11 @@ export function vegetation(scene, quad) {
       false,
       46,
     )
-    return (time, eye, bake) => {
+    return (time, eye, test) => {
       breeze.value = time
       for (const { o, center, count, range } of update) {
         const d = center.distanceTo(eye)
-        o.visible = (bake && d < 255) || d < range
+        o.visible = test ? d < range && test(o.boundingBox) : o.castShadow && d < 255
         o.count = d < 85 ? count : Math.ceil(count * 0.62)
       }
     }

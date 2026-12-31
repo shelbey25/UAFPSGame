@@ -635,6 +635,13 @@ export class Fleet {
         hearth.blaze * hearth.v.kind.size * (30 + 9 * Math.sin(t * 17) + 7 * Math.sin(t * 29 + 1)),
       )
   }
+  // All carts still interpolate, burn and shed debris before the camera is placed.
+  show(sight) {
+    for (const v of this.carts) {
+      v.root.visible = sight.model(v.root.position, 3.5, 3.5, 0.3)
+      v.scorch.visible = v.scorch.material.opacity > 0 && sight.model(v.scorch.position, 7, 0.2)
+    }
+  }
   drive(v, car, t, dt, was, jump) {
     const step = Math.min(dt, 0.033),
       pace = Math.abs(v.speed)

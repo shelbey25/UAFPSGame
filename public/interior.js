@@ -2,6 +2,7 @@
 // volume in interior-light.js. Everything breakable is one texel in a small state texture, so a shot only changes a
 // few bytes.
 import * as T from './three.module.js'
+import { updateFloors } from './visibility.js'
 import { lighting } from './interior-light.js'
 import { adopt, airChunk, blank, finishing, printSheet, tapestry } from './interior-finishes.js'
 import { Pen } from './interior-draw.js'
@@ -171,17 +172,10 @@ export class Interior {
   // Show the floors that can be seen from here and keep the bad tubes buzzing. `flash` is the light of the latest
   // shot or explosion.
   update(eye, time, steady = false, flash) {
-    const { levels, storey, voids = [], well } = this.plan,
-      { shared } = this,
-      [u, v] = this.local(eye.x, eye.z),
-      away = this.away(eye.x, eye.z),
-      level = storey(u, v, eye.y - 1.2, 0.1),
-      stairs = level >= 0 && well(u, v)
+    updateFloors(this, eye)
+    const { shared, level } = this
     const dt = Math.max(0, time - (this.last ?? -1))
     this.last = time
-    this.level = level
-    // Nothing outside can be seen from the basement, up to the height where the stairs reach the first windows.
-    this.buried = level === 0 && eye.y < -0.8
     this.inside += (+(level >= 0) - this.inside) * (1 - Math.exp(-dt * 6))
     shared.indoors.value = this.inside
     if (flash) {
@@ -189,15 +183,6 @@ export class Interior {
         [a, b] = this.local(x, z)
       shared.burst.value.set(a, y, b, flash.intensity)
     }
-    // An opening in the floor above shows both floors at once.
-    const open = (k) => k === level + 1 && voids[k],
-      joined = (k) => open(k) || (k === level - 1 && voids[level])
-    for (const [k, { y }] of levels.entries()) {
-      const show = level < 0 ? k > 0 : k === level || joined(k) || (stairs && Math.abs(y - (eye.y - 1.6)) < 4)
-      this.floors[k].visible = show
-      this.props[k].visible = show && away < 72
-    }
-    this.shaft.visible = away < 72
     // Whatever is nearer goes first, so what it hides costs little: the rooms indoors, everything else outdoors.
     for (const set of [...this.floors, ...this.props, this.shaft]) set.renderOrder = level < 0 ? 1 : -1
     this.glass.update(time)

@@ -487,16 +487,44 @@ export function streetFurniture(scene, mat, data) {
     for (const s of [-1.8, 1.8]) place(bollard, x + s * Math.cos(a), z + s * Math.sin(a), 0.14)
   }
   plaques.build(scene, materials)
+  const batches = []
   for (const [model, matrices] of props) {
     const b = new Batch()
     model(b)
     const template = b.build(null, materials)
-    for (const part of template.children) {
+    const box = new T.Box3().setFromObject(template)
+    const placements = matrices.map((matrix) => ({ matrix, box: box.clone().applyMatrix4(matrix) }))
+    const meshes = template.children.map((part) => {
       const mesh = new T.InstancedMesh(part.geometry, part.material, matrices.length)
       matrices.forEach((m, i) => mesh.setMatrixAt(i, m))
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      mesh.frustumCulled = false // The selection below tests each placement.
       mesh.castShadow = mesh.receiveShadow = true
       scene.add(mesh)
+      return mesh
+    })
+    batches.push({ placements, meshes, visible: matrices.slice() })
+  }
+  // Keep the parts of each bench, lamp or street sign in the same order.
+  function select(test) {
+    for (const { placements, meshes, visible } of batches) {
+      let count = 0,
+        changed = false
+      for (const { matrix, box } of placements) {
+        if (test && !test(box)) continue
+        if (visible[count] !== matrix) {
+          changed = true
+          visible[count] = matrix
+          for (const mesh of meshes) mesh.setMatrixAt(count, matrix)
+        }
+        count++
+      }
+      for (const mesh of meshes) {
+        mesh.visible = count > 0
+        mesh.count = count
+        if (changed) mesh.instanceMatrix.needsUpdate = true
+      }
     }
   }
-  return bounds
+  return { bounds, select }
 }

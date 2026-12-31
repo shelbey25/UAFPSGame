@@ -131,7 +131,7 @@ export class Devices {
     this.live.clear()
     this.rings.forEach((m) => (m.visible = false))
   }
-  update(s, t, walls, broken, age) {
+  update(s, t, walls, broken, age, sight) {
     this.clock.value = t
     const wanted = new Set()
     for (const r of this.rings)
@@ -163,6 +163,8 @@ export class Devices {
       obj.rotation.z = k < 10 && !d.active ? t * 8 : 0
       const area = obj.getObjectByName('field')
       if (area) area.visible = !!d.active
+      const radius = area?.visible ? fields[k] : k === 12 ? 2.6 : 1.3
+      obj.visible = sight.model(obj.position, radius, radius, radius)
     }
     for (const [id, o] of this.live)
       if (!wanted.has(id)) {

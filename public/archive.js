@@ -130,15 +130,17 @@ export function archive(scene) {
   const cache = new Map()
   const pad = relayPad()
   group.add(pad)
-  return (mission, time, zone, color) => {
+  return (mission, time, zone, color, sight) => {
     group.visible = !!mission
     if (!mission) return
+    pad.visible = sight.model(zone, REACH, 0.1)
     pad.position.set(zone.x, zone.y + 0.035, zone.z)
     pad.rotation.y = -zone.facing
     pad.material.color.set(zone.contested ? 0xffb72f : color)
     pad.material.opacity = 0.89 + 0.11 * Math.sin(time * (zone.contested ? 11 : 3))
     for (const entry of cache.values()) entry.visible = false
     for (const b of mission.books) {
+      if (!sight.model(b, 0.65, 1.5)) continue
       if (!cache.has(b.id)) {
         const pair = new T.Group()
         pair.add(book.clone(), ring.clone())

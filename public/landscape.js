@@ -8,11 +8,12 @@ import { architecture } from './architecture.js'
 import { grounds } from './grounds.js'
 import { monuments } from './monuments.js'
 import { plans } from './plans.js'
+import { scenery } from './scenery.js'
 
 // Both modes use one set of meshes, street furniture and vegetation. A tour
 // can yield between stages to paint progress. The match preloads synchronously.
 export function* landscape(scene, mat, data, existing) {
-  // Everything out here hangs on one node, which is left out while you are in a windowless basement.
+  // Exteriors can all be omitted when no opening to the outdoors is visible.
   const campus = new T.Group()
   scene.add(campus)
   const { placements } = landmarkPlan(data.buildings),
@@ -27,7 +28,8 @@ export function* landscape(scene, mat, data, existing) {
     { halls } = landmarks
   for (const { group } of halls.list) scene.add(group)
   const plan = existing || district(data, landmarks.ids, landmarks.entries)
-  plan.block(streetFurniture(campus, mat, data))
+  const street = streetFurniture(campus, mat, data)
+  plan.block(street.bounds)
   plan.block(monuments(campus, mat, data))
   plan.block(landmarkObstacles(plan))
   yield [0.28, 'Raising the landmarks']
@@ -50,13 +52,8 @@ export function* landscape(scene, mat, data, existing) {
   )
   const around = { open: strips('open'), bare: strips('bare'), bushes }
   const sway = grounds(campus, mat, data, plan, paved, around)
-  // `bake` is set for the frames that redraw the sun's shadows, which need every building and tree.
-  const breeze = (t, eye, bake) => {
-    campus.visible = bake || !halls.buried
-    for (const hall of halls.list) hall.group.visible = campus.visible || hall === halls.near
-    if (campus.visible) sway(t, eye, bake)
-  }
-  return { plan, paved, illuminate, breeze, halls }
+  const prepare = scenery(scene, campus, halls, sway, street.select, plan)
+  return { plan, paved, illuminate, prepare, halls }
 }
 
 export function entryLighting(plan, position, uniforms) {

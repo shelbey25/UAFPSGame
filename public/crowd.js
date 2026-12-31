@@ -955,7 +955,7 @@ export function createCrowd(
   index.setUsage(T.DynamicDrawUsage)
   const triangles = index.array.slice()
   let time = 0
-  function update(delta, camera) {
+  function update(delta, camera, sight) {
     const dt = clamp(delta, 0, 0.1),
       eye = camera.position
     time += dt
@@ -968,7 +968,12 @@ export function createCrowd(
         dz = eye.z - p.z
       const distance = dx * dx + dz * dz
       const near = detailDistance + (p.level === 2 ? 3 : 0)
-      const level = distance > viewDistance * viewDistance ? 0 : distance < near * near ? 2 : 1
+      let level = 0,
+        y
+      if (distance <= viewDistance * viewDistance) {
+        y = typeof groundY === 'function' ? groundY(p.x, p.z) : groundY
+        if (!sight || sight.model({ x: p.x, y, z: p.z }, 1, 2.3)) level = distance < near * near ? 2 : 1
+      }
       if (level !== p.level) {
         dirty = true
         if (level === 2 && !p.detail) {
@@ -979,7 +984,7 @@ export function createCrowd(
         if (p.detail) p.detail.visible = level === 2
         p.level = level
       }
-      if (level) animate(p, time, typeof groundY === 'function' ? groundY(p.x, p.z) : groundY)
+      if (level) animate(p, time, y)
     }
     if (dirty) {
       let n = 0

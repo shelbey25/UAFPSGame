@@ -245,7 +245,6 @@ export class Renderer {
       if (ray) {
         ray.geometry.setFromPoints([start.clone().lerp(end, 0.035), end])
         ray.material.color.set(tracers[f.mod] || 0xffdc89)
-        ray.frustumCulled = false
         ray.visible = true
         ray.carry = carry
         ray.life = 0.083
@@ -334,8 +333,8 @@ export class Renderer {
     if (p.z > 1 || p.z < 0 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1) return null
     return [((p.x + 1) * innerWidth) / 2, ((1 - p.y) * innerHeight) / 2]
   }
-  effects(s, dt, thermal, reduce, walls, age) {
-    this.particles.update(s, this.t, thermal, reduce, dt)
+  effects(s, dt, thermal, reduce, walls, age, sight) {
+    this.particles.update(s, this.t, thermal, reduce, dt, sight)
     for (const p of this.rays)
       if (p.visible) {
         p.life -= dt
@@ -344,6 +343,7 @@ export class Renderer {
         const line = p.geometry.attributes.position
         line.setXYZ(0, line.getX(0) + p.carry.x * dt, line.getY(0), line.getZ(0) + p.carry.z * dt)
         line.needsUpdate = true
+        p.geometry.computeBoundingSphere()
       }
     for (const p of this.shells)
       if (p.visible) {
@@ -359,7 +359,7 @@ export class Renderer {
         p.rotation.z += dt * 16
         p.rotation.y += dt * 12
       }
-    this.devices.update(s, this.t, walls, this.broken, age)
+    this.devices.update(s, this.t, walls, this.broken, age, sight)
   }
   // Watch the blast that took you out from outside, circling slowly on the side with the most room.
   watch(c) {
@@ -389,7 +389,6 @@ export class Renderer {
     const c = this.camera
     let crash = false
     this.breakage(s.broken)
-    this.archive(s.mission, time, s.zones[0], palette[team])
     const scale =
       Math.min(devicePixelRatio, 1.5, Math.sqrt(4300000 / (innerWidth * innerHeight))) * settings.resolution
     const w = Math.round(innerWidth * scale),
@@ -422,60 +421,6 @@ export class Renderer {
         .scale(vec(w + 0.6, 1.15, l + 0.6))
         .setPosition(lift.x, 1.19, lift.z)
         .invert()
-    }
-    for (const u of s.units) {
-      const person = this.personFor(u),
-        { root, base } = person,
-        cart = u.car >= 0 ? this.fleet.carts[u.car] : null,
-        self = u.id === team,
-        hidden = u.dead > 0 || (self && !cart),
-        fresh = !root.visible || distance(root.position, u) > 5,
-        k = fresh ? 1 : 1 - Math.exp(-dt * 17)
-      root.visible = !hidden
-      if (hidden) continue
-      if (fresh) person.settle()
-      person.dress(u.team * 2 + u.style, u.tone)
-      person.hold(stance(u))
-      person.show({
-        weapon: u.weapon,
-        armed: !atWheel(u),
-        near: distance(me, u) < (scoped ? 78 : 17) && !(self && biking && !this.outside),
-        // From a passenger seat you see your own lap, not the inside of your head.
-        own: self && !driving && !this.outside,
-        hot: thermal ? this.hot : u.role && projection(u.role, time),
-      })
-      base.visible = !cart
-      if (onVeo(u)) {
-        // Your own weapon follows the crosshair without waiting for the server.
-        const sight = self && this.chase.at && toward(eyeOf(cart), this.chase.at)
-        person.straddle({ ...u, ...sight }, cart, dt, {
-          aim: self ? input.aim || input.fire || reload > 0 : u.raised,
-          reload: self ? reload : 0,
-        })
-        continue
-      }
-      if (cart) {
-        person.ride(u, cart, k)
-        continue
-      }
-      root.position.lerp(vec(u.x, u.y, u.z), k)
-      root.rotation.set(0, angle(root.rotation.y, -u.yaw, k), 0)
-      person.walk(u, dt, time)
-      base.position.y = 0.095 + groundAt(u) - u.y
-    }
-    this.sleeves(me)
-    for (let i = 0; i < this.arena.flags.length; i++) {
-      const { m, flag, marker } = this.arena.flags[i]
-      marker.visible = !s.mission
-      const zone = s.zones.find((z) => z.id === flag.name)
-      m.color.set(s.mission ? 0x34404a : palette[zone?.owner] || palette[2])
-      if (!marker.visible) continue
-      const attr = flag.geometry.attributes.position
-      for (let j = 0; j < attr.count; j++)
-        attr.setZ(j, Math.sin(time * 4 - attr.getX(j) * 3) * 0.23 * (attr.getX(j) + 1.15))
-      attr.needsUpdate = true
-      flag.geometry.computeVertexNormals()
-      flag.material.color.copy(m.color)
     }
     // The server settles the recoil. Carry it on between snapshots, so the view moves with every frame.
     const jolt = { ...steady(), ...info, weapon: me.weapon },
@@ -570,7 +515,66 @@ export class Renderer {
     this.arena.roomLights(c.position, this.optics.uniforms)
     this.arena.halls.update(c.position, time, settings.reduce, this.particles.blast)
     this.arena.sunlight(c.position, time)
-    this.arena.breeze(time, c.position, this.r.shadowMap.needsUpdate)
+    const sight = this.arena.prepare(time, c, this.r)
+    this.archive(s.mission, time, s.zones[0], palette[team], sight)
+    this.fleet.show(sight)
+    for (const u of s.units) {
+      const person = this.personFor(u),
+        { root, base } = person,
+        cart = u.car >= 0 ? this.fleet.carts[u.car] : null,
+        self = u.id === team,
+        hidden =
+          u.dead > 0 || (self ? !cart : !sight.model(cart || u, cart ? 2.5 : 1.35, 2.5, 0.22, u.reveal)),
+        fresh = !root.visible || distance(root.position, u) > 5,
+        k = fresh ? 1 : 1 - Math.exp(-dt * 17)
+      root.visible = !hidden
+      if (hidden) continue
+      if (fresh) person.settle()
+      person.dress(u.team * 2 + u.style, u.tone)
+      person.hold(stance(u))
+      person.show({
+        weapon: u.weapon,
+        armed: !atWheel(u),
+        near: distance(me, u) < (scoped ? 78 : 17) && !(self && biking && !this.outside),
+        // From a passenger seat you see your own lap, not the inside of your head.
+        own: self && !driving && !this.outside,
+        hot: thermal ? this.hot : u.role && projection(u.role, time),
+      })
+      base.visible = !cart
+      if (onVeo(u)) {
+        // Your own weapon follows the crosshair without waiting for the server.
+        const aimPoint = self && this.chase.at && toward(eyeOf(cart), this.chase.at)
+        person.straddle({ ...u, ...aimPoint }, cart, dt, {
+          aim: self ? input.aim || input.fire || reload > 0 : u.raised,
+          reload: self ? reload : 0,
+        })
+        continue
+      }
+      if (cart) {
+        person.ride(u, cart, k)
+        continue
+      }
+      root.position.lerp(vec(u.x, u.y, u.z), k)
+      root.rotation.set(0, angle(root.rotation.y, -u.yaw, k), 0)
+      person.walk(u, dt, time)
+      base.position.y = 0.095 + groundAt(u) - u.y
+    }
+    this.sleeves(me)
+    for (let i = 0; i < this.arena.flags.length; i++) {
+      const { m, flag, marker, station, point } = this.arena.flags[i]
+      station.visible = sight.model(point, 4, 5.3)
+      if (!station.visible) continue
+      marker.visible = !s.mission
+      const zone = s.zones.find((z) => z.id === flag.name)
+      m.color.set(s.mission ? 0x34404a : palette[zone?.owner] || palette[2])
+      if (!marker.visible) continue
+      const attr = flag.geometry.attributes.position
+      for (let j = 0; j < attr.count; j++)
+        attr.setZ(j, Math.sin(time * 4 - attr.getX(j) * 3) * 0.23 * (attr.getX(j) + 1.15))
+      attr.needsUpdate = true
+      flag.geometry.computeVertexNormals()
+      flag.material.color.copy(m.color)
+    }
     const sun = this.arena.sun,
       v = sun.clone().multiplyScalar(300).add(c.position).project(c)
     const flare =
@@ -600,7 +604,7 @@ export class Renderer {
         .addScaledVector(d, Math.min(rayWall(...args), rayWall(...args, 0, walls), carHit(others, ...args).t))
       this.laser.geometry.setFromPoints([start, end])
     }
-    this.effects(s, dt, thermal, settings.reduce, walls, age)
+    this.effects(s, dt, thermal, settings.reduce, walls, age, sight)
     const flying = s.items.filter((i) => i.path && !i.active && i.owner === team)
     this.arc.update(time, c.position, input.toss ?? -1, from, flying, walls, this.broken)
     this.kick *= Math.exp(-dt * 17)

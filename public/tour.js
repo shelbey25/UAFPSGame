@@ -28,7 +28,7 @@ export async function makeTour(canvas, progress = () => {}) {
     await tick()
     result = stages.next()
   }
-  const { plan, paved, illuminate, breeze, halls } = result.value
+  const { plan, paved, illuminate, prepare, halls } = result.value
   progress(0.62, 'Preparing campus life')
   await tick()
   const crowd = createCrowd(scene, data.paths, {
@@ -107,9 +107,9 @@ export async function makeTour(canvas, progress = () => {}) {
     illuminate(camera.position)
     halls.update(camera.position, time)
     entryLighting(plan, camera.position, optics.uniforms)
-    breeze(time, camera.position, renderer.shadowMap.needsUpdate)
+    const sight = prepare(time, camera, renderer)
     crowd.group.visible = settings.crowd
-    if (settings.crowd) crowd.update(dt, camera)
+    if (settings.crowd) crowd.update(dt, camera, sight)
     const v = light.sun.clone().multiplyScalar(270).add(camera.position).project(camera)
     const flare = settings.optics && v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1
     optics.uniforms.flare.value.set(0.5 + 0.5 * v.x, 0.5 + 0.5 * v.y, flare ? 0.65 : 0)

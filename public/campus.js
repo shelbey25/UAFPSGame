@@ -12,16 +12,15 @@ export function buildCampus(scene, renderer) {
   const stages = landscape(scene, mat, quad, districtPlan)
   let stage = stages.next()
   while (!stage.done) stage = stages.next()
-  const { illuminate, breeze, plan, halls } = stage.value
+  const { illuminate, prepare, plan, halls } = stage.value
   const roomLights = (pos, uniforms) => {
     illuminate(pos)
     entryLighting(plan, pos, uniforms)
   }
   const cream = 0xf1e6cc,
-    iron = 0x313542,
-    b = new Batch()
+    iron = 0x313542
   const signCache = new Map()
-  function sign(parent, text, x, y, z, w, h, rot = 0, bg = '#7c1228') {
+  function sign(b, parent, text, x, y, z, w, h, rot = 0, bg = '#7c1228') {
     const key = text + bg
     if (!signCache.has(key)) {
       const t = texture(1024, 128, (g, W, H) => {
@@ -55,8 +54,11 @@ export function buildCampus(scene, renderer) {
     parent.add(m)
   }
   const flags = zones.map(({ x, z, id }) => {
-    const marker = new T.Group()
-    scene.add(marker)
+    const marker = new T.Group(),
+      station = new T.Group(),
+      b = new Batch()
+    station.add(marker)
+    scene.add(station)
     const m = new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide })
     const ring = new T.Mesh(new T.RingGeometry(REACH - 0.12, REACH, 80), m)
     const unit = new Batch(true)
@@ -72,6 +74,7 @@ export function buildCampus(scene, renderer) {
       for (let j = 0; j < 4; j++)
         unit.box(x + side * 0.564, 1.02 + j * 0.09, z, 0.024, 0.034, 0.323, 0xbdb5a0, 'iron')
       sign(
+        b,
         marker,
         id + '  /  LINK',
         x,
@@ -83,15 +86,15 @@ export function buildCampus(scene, renderer) {
         '#101923',
       )
     }
-    unit.build(scene, mat, false)
+    unit.build(station, mat, false)
     for (const side of [-1, 1]) {
       const screen = new T.Mesh(new T.BoxGeometry(0.82, 0.108, 0.042), m)
       screen.position.set(x, 1.063, z + side * 0.36)
-      scene.add(screen)
+      station.add(screen)
     }
     const band = new T.Mesh(new T.CylinderGeometry(0.43, 0.43, 0.057, 48), m)
     band.position.set(x, 0.68, z)
-    scene.add(band)
+    station.add(band)
 
     ring.rotation.x = -Math.PI / 2
     ring.position.set(x, 0.086, z)
@@ -146,8 +149,8 @@ export function buildCampus(scene, renderer) {
     flag.rotation.y = -0.89
     flag.position.set(x + 1.15 * Math.cos(0.89), 4.25, z + 1.15 * Math.sin(0.89))
     marker.add(flag)
-    return { m, flag, marker }
+    b.build(station, mat, false)
+    return { m, flag, marker, station, point: { x, z } }
   })
-  b.build(scene, mat, false)
-  return { ...lighting, flags, roomLights, breeze, halls }
+  return { ...lighting, flags, roomLights, prepare, halls }
 }

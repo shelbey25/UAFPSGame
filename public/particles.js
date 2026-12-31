@@ -204,7 +204,9 @@ class Pool {
       blendDstAlpha: T.OneMinusSrcAlphaFactor,
       blendAlpha: 2,
     })
-    const mesh = new T.Mesh(g, m)
+    const mesh = (this.mesh = new T.Mesh(g, m))
+    this.bounds = new T.Box3()
+    this.blaze = blaze
     mesh.frustumCulled = false
     mesh.renderOrder = additive ? 4 : 3
     scene.add(mesh)
@@ -212,16 +214,41 @@ class Pool {
   put(p, t, v, life, color, opacity, kind, size, stretch, seed) {
     const a = this.geometry.attributes,
       i = this.next++ % this.cap
+    // Keep the shader simulation intact, including particles that may drift
+    // into view. Bound the whole burst by its travel and maximum sprite size.
+    const speed = Math.hypot(v.x, v.y, v.z)
+    const reach = this.blaze
+      ? speed * Math.min(life, 1 / stretch) +
+        (Math.abs(opacity) + 1) * life +
+        kind +
+        Math.abs(size) * life +
+        1
+      : kind === 3
+        ? speed + size + 2
+        : speed * life + 5 * life * life + 2 * size + stretch + 1
+    this.bounds.expandByPoint(p)
+    this.radius = Math.max(this.radius, reach)
+    this.until = Math.max(this.until, t + life)
+    this.geometry.instanceCount = Math.min(this.cap, this.next)
     a.origin.setXYZW(i, p.x, p.y, p.z, t)
     a.velocity.setXYZW(i, v.x, v.y, v.z, life)
     a.tint.setXYZW(i, ...color, opacity)
     a.params.setXYZW(i, kind, size, stretch, seed)
     a.origin.needsUpdate = a.velocity.needsUpdate = a.tint.needsUpdate = a.params.needsUpdate = true
   }
+  show(t, frustum) {
+    if (t >= this.until) {
+      this.clear()
+      return
+    }
+    this.mesh.visible = frustum.intersectsBox(this.volume.copy(this.bounds).expandByScalar(this.radius))
+  }
+  volume = new T.Box3()
   clear() {
-    this.geometry.attributes.velocity.array.fill(0)
-    this.geometry.attributes.velocity.needsUpdate = true
-    this.next = 0
+    this.mesh.visible = false
+    this.bounds.makeEmpty()
+    this.radius = this.next = this.until = 0
+    this.geometry.instanceCount = 0
   }
 }
 export class Particles {
@@ -412,14 +439,17 @@ export class Particles {
       )
     }
   }
-  update(s, t, thermal, reduce, dt) {
+  update(s, t, thermal, reduce, dt, sight) {
     this.uniforms.clock.value = t
     this.uniforms.thermal.value = +thermal
     this.uniforms.reduce.value = reduce ? 1 : 0
     this.blast.intensity *= reduce ? 0.05 : Math.exp(-dt * this.decay)
     const clouds = s.items.filter((m) => m.active && [0, 11].includes(m.kind))
     const ids = clouds.map((m) => m.id).join(',')
-    if (ids === this.cloudIds) return
+    if (ids !== this.cloudIds) this.clouds(clouds, ids, t)
+    for (const pool of [this.fire, this.dust, this.gas, this.fuel]) pool.show(t, sight.frustum)
+  }
+  clouds(clouds, ids, t) {
     this.gas.clear()
     this.cloudIds = ids
     for (const m of clouds) {

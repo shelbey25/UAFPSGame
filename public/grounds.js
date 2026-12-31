@@ -49,6 +49,7 @@ function standards(scene, mat, data) {
         new T.PlaneGeometry(3.6, 1.9, 36, 9),
         new T.MeshStandardMaterial({ map, roughness: 0.87, side: T.DoubleSide }),
       )
+      flag.geometry.attributes.position.setUsage(T.DynamicDrawUsage)
       flag.position.set(x + 1.78, height - 1.12, z)
       scene.add(flag)
       cloth.push(flag)
@@ -146,8 +147,8 @@ export function grounds(scene, mat, data, plan, paved, { open, bare, bushes }) {
   plan.block(trees.filter((t) => !t.felled))
   for (const { x, z, r, h, y } of bushes) grove.bush(x, z, r, h, y)
   const breeze = grove.build()
-  return (t, eye, bake) => {
+  return (t, eye, test) => {
     flag(t)
-    breeze(t, eye, bake)
+    breeze(t, eye, test)
   }
 }
